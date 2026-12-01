@@ -1,5 +1,6 @@
 name: ci
 on:
+  workflow_dispatch:
   push:
   pull_request:
 jobs:
@@ -27,7 +28,7 @@ jobs:
         run: |
           mkdir -p ci-logs
           set -o pipefail
-          ./gradlew :app:assembleDebug -PhugoNative=false --stacktrace 2>&1 | tee ci-logs/build.log
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest :core:testDebugUnitTest -PhugoNative=false --stacktrace 2>&1 | tee ci-logs/build.log
       - name: Exige APK (falha se ausente)
         working-directory: android
         run: |
@@ -63,3 +64,66 @@ jobs:
         run: |
           python -m py_compile server/api/main.py
           echo "servidor OK"
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [android, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hugo-ai-debug-v0.1.1
+      - name: Assina com a identidade permanente do projeto
+        env:
+          SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
+          jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
+          unset SIGNING
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.1.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.1.apk
+          unzip -tq Hugo-AI-v0.1.1.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.1.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.1'" "$work/badging"
+          grep -Fx "sdkVersion:'30'" "$work/badging"
+          grep -Fx "targetSdkVersion:'35'" "$work/badging"
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile("Hugo-AI-v0.1.1.apk") as apk:
+              abis = {p.split("/")[1] for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")}
+              print("ABIs:", sorted(abis) or "DEX independente de ABI")
+              assert not abis or "arm64-v8a" in abis
+          PY
+          sha256sum Hugo-AI-v0.1.1.apk | tee Hugo-AI-v0.1.1.apk.sha256
+      - name: Testa instalação e abertura no emulador API 35
+        run: |
+          set -euo pipefail
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n hugo -k "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd hugo -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb install -r Hugo-AI-v0.1.1.apk
+          adb shell am start -W -n br.drael.hugo/.MainActivity | tee "$RUNNER_TEMP/start.log"
+          grep -F 'Status: ok' "$RUNNER_TEMP/start.log"
+          sleep 5
+          adb shell pidof br.drael.hugo
+          adb logcat -b crash -d > "$RUNNER_TEMP/crashes"
+          if grep -F 'Process: br.drael.hugo,' "$RUNNER_TEMP/crashes"; then exit 1; fi
+      - name: Publica e confere o APK da Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v0.1.1 Hugo-AI-v0.1.1.apk Hugo-AI-v0.1.1.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.1" --notes "Primeira versão de teste Android (API 30+), assinada para atualizações. Motor llama.cpp desativado nesta versão. Teste no Realme GT3 pendente."
+          gh release download v0.1.1 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.1.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.1.apk"
