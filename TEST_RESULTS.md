@@ -1,10 +1,11 @@
 # Resultados de testes
 
-## v0.1.3 — em validação (CI)
+## Validação da Release v0.1.3 — PASS (CI #28)
 
-Interface reorganizada e modo Chat funcional com provedor remoto configurável implementados.
-Validação pendente: build no GitHub Actions + teste de atualização/abertura/navegação no
-emulador Android 16 + teste físico no Realme GT3. Nada é considerado concluído sem esta evidência.
+[E] Build Android OK (arm64-v8a, debug); assinatura apksigner OK; badging versionName=0.1.3 OK.
+[E] Teste de fumaça Android 16 (API 36): instalação da base v0.1.2 → atualização para v0.1.3 →
+    abertura (Status: ok) → navegação pela gaveta até o módulo Programação → sem crash/ANR. PASS.
+[G] Teste físico no Realme GT3 pendente. SHA-256 do APK: 9556f0aabe212ebafd279d15118cfea50da074c2decdc23b6f3ce5e22ae12d18.
 
 ## Validação da Release v0.1.1
 

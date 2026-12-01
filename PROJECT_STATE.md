@@ -1,6 +1,6 @@
 # Estado do projeto — resumo para retomada
 
-## v0.1.3 — em validação no CI (2026-12-01)
+## v0.1.3 — PUBLICADA e VALIDADA (2026-12-01)
 
 - Interface reorganizada (etapa 1): modo Chat no padrão ChatGPT, navegação por gaveta acessível,
   temas claro/escuro + alto contraste, escala de texto e tamanho dos elementos ajustáveis.
@@ -9,12 +9,10 @@
   Respostas reais; sem simulação. Sem provedor configurado, o app orienta claramente.
 - Configurações: bloco "Modelos e IA" (endereço, chave, modelo, modo de processamento) e "Acessibilidade".
 - Chave do provedor criptografada (EncryptedSharedPreferences/Keystore).
-- Pendente: validação do CI (build + abertura/navegação no Android 16) e teste físico no GT3.
-- BLOQUEIO de publicação: push recusado com 403 "Resource not accessible by personal access token".
-  As alterações da v0.1.3 estão prontas no disco, mas não foram commitadas/enviadas. Ação do dono:
-  regenerar/estender o fine-grained PAT para o repositório Hugo-ai com escopo Contents: Read and write
-  (e Actions + Releases: Read and write, para a publicação automática). Depois disso, basta reenviar
-  o commit com a marca `[entrega 0.1.3]` para disparar o CI e a Release.
+- CI #28 PASS: build OK, assinatura OK (identidade permanente), teste de atualização sobre a v0.1.2 +
+  abertura + navegação pela gaveta no Android 16. Release v0.1.3 publicada.
+- Link APK: https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.3/Hugo-AI-v0.1.3.apk
+- Pendente: teste físico no Realme GT3; motor llama.cpp nativo ainda desativado no APK.
 
 ## v0.1.1 disponível para instalação
 

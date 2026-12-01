@@ -1,13 +1,16 @@
 # Changelog
 
-## [0.1.3] — em validação (CI)
+## [0.1.3] — publicada e validada (2026-12-01)
 ### Feito
 - Interface reorganizada: modo Chat no padrão ChatGPT (bolhas, barra de entrada com enviar/voz/anexar, nova conversa), navegação por gaveta acessível com ícones + texto, temas claro/escuro e alto contraste, escala de texto e tamanho dos elementos ajustáveis.
 - Modo Chat funcional: roteamento híbrido — motor local (llama.cpp) quando pronto; senão provedor remoto configurável (API compatível com OpenAI); orientação clara quando nenhum motor está disponível. Respostas reais, sem simulação.
 - Configurações: novo bloco "Modelos e IA" (endereço, chave, modelo, modo de processamento) e "Acessibilidade".
 - Armazenamento seguro da chave do provedor (EncryptedSharedPreferences).
+### Validação
+- CI #28 PASS: build, assinatura, teste de atualização sobre a v0.1.2 + abertura + navegação pela
+  gaveta no Android 16 (API 36). Release v0.1.3 publicada com APK assinado + sha256.
 ### Pendente
-- Validação no CI (build + teste de abertura/navegação no Android 16) e teste físico no Realme GT3.
+- Teste físico no Realme GT3 (Android 16).
 
 ## v0.1.1 publicada — 2026-12-01
 
