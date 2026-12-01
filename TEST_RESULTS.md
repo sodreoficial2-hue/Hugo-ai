@@ -20,3 +20,8 @@ físico), comando/artefato e resultado. Falha registrada é resultado também.
 - whisper small pt-BR: tempo real confortável em CPU moderna — validar em gravações reais.
 - SDXL local (rascunho, 512 px): viável em Adreno 730 com Vulkan, lento — validar.
 - Vídeo: 100% servidor na fase atual.
+
+
+## v0.1.2 — inicialização no Android 16
+
+O Logcat da v0.1.1 registrou exceção SQLite em JobStore ao executar PRAGMA journal_mode=WAL via execSQL durante a criação do aplicativo. A correção usa enableWriteAheadLogging e adia a inicialização de serviços. Na execução 46701198731, o emulador API 36 aceitou a atualização sobre a v0.1.1, abriu a tela principal e respondeu ao toque em Programação sem exceção fatal ou ANR do aplicativo. Teste físico no Realme GT3 pendente. Release v0.1.2, versionCode 2. SHA-256 do APK: 7892a194f46b84428d1fc9f4e067408e5b1b7d3212816200178f7daaab4db82d.
