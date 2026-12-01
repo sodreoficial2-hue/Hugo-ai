@@ -106,7 +106,14 @@ jobs:
         run: |
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
+          echo "DIAG: PATH=$PATH"
+          for b in timeout adb java dig nslookup curl perl sh dash; do printf "%s => " "$b"; command -v "$b" || echo AUSENTE; done
+          set +e
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-35;google_apis;x86_64"
+          RC_SM=$?
+          set -e
+          echo "RC sdkmanager = $RC_SM"
+          [ "$RC_SM" -eq 0 ]
           mkdir -p "$HOME/.android/avd/hugo.avd"
           cat > "$HOME/.android/avd/hugo.ini" <<EOF
           avd.ini.encoding=UTF-8
