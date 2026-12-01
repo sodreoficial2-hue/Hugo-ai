@@ -5,7 +5,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
-import android.util.DisplayMetrics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,7 +70,7 @@ class HwProbe(private val ctx: Context) {
             } catch (e: Exception) { /* sem permissão — normal sem root */ }
         }
 
-        val dm = DisplayMetrics().also { m -> ctx.resources.displayMetrics.let { m.apply(it) } }
+        val dm = ctx.resources.displayMetrics
 
         val rep = HardwareReport(
             fabricante = Build.MANUFACTURER, modelo = Build.MODEL, fingerprint = Build.FINGERPRINT,
@@ -82,7 +81,7 @@ class HwProbe(private val ctx: Context) {
             cpus = Runtime.getRuntime().availableProcessors(), freqMaxGHz = freqs,
             gpuRenderer = prop("ro.gfx.backend"), vulkan = Native.vulkanInfo(),
             npuBibliotecas = npu.take(12),
-            storageInternoGB = storage(File(Environment.getDataDirectory())),
+            storageInternoGB = storage(Environment.getDataDirectory()),
             storageExternoGB = storage(File(ctx.getExternalFilesDir(null)?.path ?: "/sdcard")),
             bateriaNivel = batteryLevel, bateriaSaude = batteryHealth, bateriaTemperaturaC = batteryTemp,
             resolucao = "${dm.widthPixels}x${dm.heightPixels}", dpi = dm.densityDpi
