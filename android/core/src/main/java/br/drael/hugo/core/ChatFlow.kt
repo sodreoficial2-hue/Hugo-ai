@@ -17,22 +17,23 @@ class ChatFlow(private val core: HugoCore) {
     fun enviar(texto: String) {
         if (texto.isBlank()) return
         _mensagens.value = _mensagens.value + Mensagem(texto)
-        core.scopeEnvio(lanca = {
+        scope.launch {
             try {
                 val contexto = core.memory.buscar(texto, k = 4)
                 val decisao = core.router.decidir(texto)
                 val motor = core.models.motorProntoParaChat()
-                    ?: run { responder("(nenhum modelo local carregado — baixe um em Configurações > Modelos)"); return@scopeEnvio }
+                if (motor == null) {
+                    responder("(nenhum modelo local carregado — baixe um em Configurações > Modelos)")
+                    return@launch
+                }
                 val resposta = core.engines.completar(texto, contexto) { }
                 responder(resposta)
                 core.memory.auditoria.gravar("chat", "roteado p/ ${decisao.alvo}: ${decisao.motivo}")
             } catch (e: Exception) {
                 responder("[falha no motor: ${e.message}]")
             }
-        })
+        }
     }
 
     private fun responder(t: String) { _mensagens.value = _mensagens.value + Mensagem(t) }
-
-    private fun core.scopeEnvio(lanca: () -> Unit) = scope.launch { lanca() }
 }

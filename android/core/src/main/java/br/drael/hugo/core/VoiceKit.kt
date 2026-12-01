@@ -40,13 +40,14 @@ class VoiceKit(private val ctx: Context) {
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onPartialResults(p: Bundle?) {
                 p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onTexto)
             }
         })
         val intent = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.LANGUAGE, "pt-BR")
+            putExtra("language_model", "free_form")
+            putExtra("language", "pt-BR")
         }
         sr.startListening(intent)
     }

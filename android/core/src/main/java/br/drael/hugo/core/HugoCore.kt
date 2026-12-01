@@ -39,6 +39,8 @@ class HugoCore private constructor(private val ctx: Context) {
         }
     }
 
+    fun appContext(): Context = ctx
+
     /** Ponto único de escrita de permissão: nada fora daqui concede acesso ao agente. */
     fun solicitarPermissao(dominio: String, nivel: NivelAcesso, motivo: String): Boolean {
         val ok = memory.permissoes.registrar(dominio, nivel.name, motivo)
