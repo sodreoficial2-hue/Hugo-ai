@@ -11,3 +11,8 @@
   llama.cpp b5297.
 ### Pendente
 - Primeira compilação e APK; validações no GT3; publicação GitHub (token do dono).
+
+### v0.1.1 (2026-12-01)
+- Publicado integralmente em sodreoficial2-hue/Hugo-ai (privado), main.
+- CI configurado (Android + servidor).
+- APK pendente de escopo Actions no token do dono.

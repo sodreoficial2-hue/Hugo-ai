@@ -1,5 +1,21 @@
 # Estado do projeto — resumo para retomada
 
+## 2026-12-01 — Publicacao no GitHub (sodreoficial2-hue/Hugo-ai, privado)
+
+- Repositorio criado pelo dono (privado, branch main). Token fine-grained autorizado para Hugo-ai.
+- PUSH COMPLETO: commit v0.1.1 (1.314 arquivos) publicado em main; commit de higiene (remocao tmp_ci) tambem no main.
+- Descoberta critica da sandbox: cgroup com teto de 512 MB de RAM -> o daemon do Gradle era morto por OOM local.
+  Consequencia: a compilacao oficial acontece no GitHub Actions (runner com ~7 GB); gradle.properties foi ajustado
+  (heap 384m, Kotlin in-process, 1 worker) para tentativas locais enxutas.
+- CI (.github/workflows/ci.yml): job android (setup-java 17, setup-android, setup-gradle 8.10.2, wrapper,
+  :app:assembleDebug -PhugoNative=false, artefato APK) + job server (py_compile main.py).
+- PENDENTE: token ainda sem escopo Actions (Read/Write) e Releases (Read/Write) -> a API /actions/* e /releases/* retornam 403.
+  Ato do dono: settings/tokens -> token atual -> Edit -> Actions: Read and write; Releases: Read and write -> Save.
+- PROXIMOS PASSOS (autonomos apos o escopo): monitorar run do CI -> corrigir erros de compilacao iterativamente ->
+  baixar artefato app-debug.apk -> criar Release v0.1.1 com asset APK -> iniciar v0.2 (-PhugoNative=true no CI,
+  NDK 27.2.12479018 + CMake no runner, motor llama.cpp real).
+
+
 Última sessão: **2026-11-30** · Retomável: ler este arquivo + DECISOES.md e seguir "próximas ações".
 
 ## O que existe no disco (verificado)
