@@ -1,5 +1,6 @@
 package br.drael.hugo.ui
 
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 import android.app.Activity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
