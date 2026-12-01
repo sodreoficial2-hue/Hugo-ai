@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.1 publicada — 2026-12-01
+
+Primeiro APK de teste publicado com assinatura permanente e checksum na Release privada.
+
 ## [0.1.1] — 2026-11-30 (em construção)
 ### Feito
 - Etapa 1 concluída: 49 projetos validados; decisões D-01…D-17; arquitetura desenhada.
