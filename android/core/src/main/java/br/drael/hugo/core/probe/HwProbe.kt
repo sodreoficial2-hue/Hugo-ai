@@ -79,7 +79,7 @@ class HwProbe(private val ctx: Context) {
             socModel = prop("ro.soc.model"), boardPlatform = prop("ro.board.platform"),
             ramTotalMB = mi.totalMem / 1048576, ramLivreMB = mi.availMem / 1048576,
             cpus = Runtime.getRuntime().availableProcessors(), freqMaxGHz = freqs,
-            gpuRenderer = prop("ro.gfx.backend"), vulkan = Native.vulkanInfo(),
+            gpuRenderer = prop("ro.gfx.backend"), vulkan = try { Native.vulkanInfo() } catch (_: UnsatisfiedLinkError) { "" },
             npuBibliotecas = npu.take(12),
             storageInternoGB = storage(Environment.getDataDirectory()),
             storageExternoGB = storage(File(ctx.getExternalFilesDir(null)?.path ?: "/sdcard")),
