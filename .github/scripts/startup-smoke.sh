@@ -37,8 +37,16 @@ wait_ui() {
   cat window.xml
   return 1
 }
-wait_ui 'Ir para o módulo'
-python3 - <<'PY' > tap.txt
+for attempt in {1..8}; do
+  ui
+  if python3 - <<'CHECK'
+import xml.etree.ElementTree as ET
+nodes = list(ET.parse("window.xml").iter("node"))
+ok = any("descreva o app/software" in n.get("text","") for n in nodes)
+raise SystemExit(0 if ok else 1)
+CHECK
+  then break; fi
+  if python3 - <<'PY' > tap.txt
 import re, xml.etree.ElementTree as ET
 nodes = list(ET.parse("window.xml").iter("node"))
 assert any(n.get("package") == "br.drael.hugo" for n in nodes)
@@ -46,8 +54,13 @@ n = next(n for n in nodes if n.get("content-desc") == "Ir para o módulo Program
 l,t,r,b = map(int,re.findall(r"\d+",n.get("bounds")))
 print((l+r)//2,(t+b)//2)
 PY
-read -r x y < tap.txt
-adb shell input tap "$x" "$y"
+  then
+    read -r x y < tap.txt
+    echo "Toque no módulo em $x $y"
+    adb shell input tap "$x" "$y"
+  fi
+  sleep 2
+done
 wait_ui 'descreva o app/software'
 sleep 5
 adb shell pidof "$pkg"
