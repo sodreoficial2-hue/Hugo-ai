@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -234,7 +235,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -266,50 +267,64 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Área de composição integrada (estilo ChatGPT): campo acima dos botões,
+        // cantos arredondados, botões alinhados (anexar | voz | enviar).
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            OutlinedButton(
-                onClick = {
-                    // Anexo multimídia: implementação real na etapa 6 (ROADMAP).
-                    core.chat.enviar("(anexo multimídia ainda não disponível nesta versão — disponível na etapa 6)")
-                },
-                modifier = Modifier.height(56.dp).semantics {
-                    contentDescription = "Anexar imagem, documento, áudio ou vídeo"
-                }
-            ) { Text("＋") }
-            OutlinedButton(
-                onClick = {
-                    if (escutando) core.voice.pararTranscricao()
-                    else {
-                        escutando = true
-                        core.voice.iniciarTranscricao(activity) { t ->
-                            if (t.isNotBlank()) core.chat.enviar(t)
-                            escutando = false
+            Column(
+                Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = texto,
+                    onValueChange = { texto = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Digite sua mensagem...") },
+                    shape = RoundedCornerShape(18.dp),
+                    minLines = 1,
+                    maxLines = 6
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            core.chat.enviar("(anexo multimídia ainda não disponível nesta versão — disponível na etapa 6)")
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "Anexar imagem, documento, áudio ou vídeo"
                         }
-                    }
-                },
-                modifier = Modifier.height(56.dp).semantics {
-                    contentDescription = if (escutando) "Parar de escutar" else "Falar"
+                    ) { Text("＋ anexar") }
+                    OutlinedButton(
+                        onClick = {
+                            if (escutando) core.voice.pararTranscricao()
+                            else {
+                                escutando = true
+                                core.voice.iniciarTranscricao(activity) { t ->
+                                    if (t.isNotBlank()) core.chat.enviar(t)
+                                    escutando = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = if (escutando) "Parar de escutar" else "Falar"
+                        }
+                    ) { Text(if (escutando) "⏹ parar" else "🎤 falar") }
+                    Button(
+                        onClick = {
+                            val t = texto.trim()
+                            if (t.isNotEmpty()) { core.chat.enviar(t); texto = "" }
+                        },
+                        enabled = texto.isNotBlank() && !ocupado,
+                        modifier = Modifier.semantics { contentDescription = "Enviar mensagem" }
+                    ) { Text("enviar") }
                 }
-            ) { Text(if (escutando) "⏹" else "🎤") }
-            OutlinedTextField(
-                value = texto,
-                onValueChange = { texto = it },
-                modifier = Modifier.weight(1f),
-                label = { Text("escreva ou fale") },
-                maxLines = 4
-            )
-            Button(
-                onClick = {
-                    val t = texto.trim()
-                    if (t.isNotEmpty()) { core.chat.enviar(t); texto = "" }
-                },
-                enabled = texto.isNotBlank() && !ocupado,
-                modifier = Modifier.height(56.dp).semantics { contentDescription = "Enviar mensagem" }
-            ) { Text("enviar") }
+            }
         }
     }
 }

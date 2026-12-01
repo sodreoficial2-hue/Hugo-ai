@@ -49,7 +49,7 @@ jobs:
       - name: Sube artefato APK
         uses: actions/upload-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.3
+          name: hugo-ai-debug-v0.1.4
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -66,7 +66,7 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.3]'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.4]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
@@ -74,7 +74,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.3
+          name: hugo-ai-debug-v0.1.4
       - name: Assina com a identidade permanente do projeto
         env:
           SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
@@ -87,26 +87,26 @@ jobs:
           jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
           jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
           unset SIGNING
-          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.3.apk app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.3.apk
-          unzip -tq Hugo-AI-v0.1.3.apk
-          "$tools/aapt" dump badging Hugo-AI-v0.1.3.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.3'" "$work/badging"
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.4.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.4.apk
+          unzip -tq Hugo-AI-v0.1.4.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.4.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.4'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Hugo-AI-v0.1.3.apk") as apk:
+          with ZipFile("Hugo-AI-v0.1.4.apk") as apk:
               abis = {p.split("/")[1] for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")}
               print("ABIs:", sorted(abis) or "DEX independente de ABI")
               assert not abis or "arm64-v8a" in abis
           PY
-          sha256sum Hugo-AI-v0.1.3.apk | tee Hugo-AI-v0.1.3.apk.sha256
+          sha256sum Hugo-AI-v0.1.4.apk | tee Hugo-AI-v0.1.4.apk.sha256
       - name: Prepara teste de atualização (base v0.1.2)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.2 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
+          gh release download v0.1.3 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
           sudo chmod a+rw /dev/kvm
           # O emulador e a imagem precisam compartilhar o disco com o SDK.
           sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet /opt/ghc
@@ -130,6 +130,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.3 Hugo-AI-v0.1.3.apk Hugo-AI-v0.1.3.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.3" --notes "Interface reorganizada (Chat no padrão ChatGPT, temas claro/escuro e alto contraste, escala de texto e navegação por gaveta acessível). Modo Chat funcional com provedor remoto configurável (API compatível com OpenAI) + roteamento híbrido com o motor local. Assinada para atualizar a v0.1.2."
-          gh release download v0.1.3 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
-          cmp Hugo-AI-v0.1.3.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.3.apk"
+          gh release create v0.1.4 Hugo-AI-v0.1.4.apk Hugo-AI-v0.1.4.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.4" --notes "Interface reorganizada (Chat no padrão ChatGPT, temas claro/escuro e alto contraste, escala de texto e navegação por gaveta acessível). Modo Chat funcional com provedor remoto configurável (API compatível com OpenAI) + roteamento híbrido com o motor local. Assinada para atualizar a v0.1.2."
+          gh release download v0.1.4 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.4.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.4.apk"
