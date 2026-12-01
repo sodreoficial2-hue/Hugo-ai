@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibilidade_desc">Permite ao Hugo AI ler o conteúdo da tela e executar gestos para ajudar você a realizar ações autorizadas no dispositivo.</string>
+</resources>
