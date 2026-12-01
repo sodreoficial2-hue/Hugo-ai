@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.4] — publicada e validada (2026-12-01)
+### Feito
+- Ajuste solicitado no campo de composição do Chat (estilo ChatGPT): campo de digitação acima dos
+  botões, largura total, cantos arredondados, crescimento vertical (minLines 1/maxLines 6), botões
+  anexar | voz | enviar em linha horizontal abaixo do campo, `imePadding` para o teclado não cobrir.
+- Preservados alto contraste, temas, escala de texto e acessibilidade/TalkBack.
+### Validação
+- CI #30 PASS: build, assinatura, teste de atualização sobre a v0.1.3 + abertura + navegação pela
+  gaveta no Android 16 (API 36). Release v0.1.4 publicada com APK assinado + sha256.
+### Pendente
+- Teste físico no Realme GT3; motor llama.cpp nativo (etapa 3) ainda pendente.
+
 ## [0.1.3] — publicada e validada (2026-12-01)
 ### Feito
 - Interface reorganizada: modo Chat no padrão ChatGPT (bolhas, barra de entrada com enviar/voz/anexar, nova conversa), navegação por gaveta acessível com ícones + texto, temas claro/escuro e alto contraste, escala de texto e tamanho dos elementos ajustáveis.

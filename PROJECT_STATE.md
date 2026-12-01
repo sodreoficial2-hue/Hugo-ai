@@ -1,6 +1,6 @@
 # Estado do projeto — resumo para retomada
 
-## v0.1.3 — PUBLICADA e VALIDADA (2026-12-01)
+## v0.1.4 — PUBLICADA e VALIDADA (2026-12-01)
 
 - Interface reorganizada (etapa 1): modo Chat no padrão ChatGPT, navegação por gaveta acessível,
   temas claro/escuro + alto contraste, escala de texto e tamanho dos elementos ajustáveis.
@@ -11,8 +11,11 @@
 - Chave do provedor criptografada (EncryptedSharedPreferences/Keystore).
 - CI #28 PASS: build OK, assinatura OK (identidade permanente), teste de atualização sobre a v0.1.2 +
   abertura + navegação pela gaveta no Android 16. Release v0.1.3 publicada.
-- Link APK: https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.3/Hugo-AI-v0.1.3.apk
-- Pendente: teste físico no Realme GT3; motor llama.cpp nativo ainda desativado no APK.
+- Ajuste de UI (v0.1.4): campo de digitação estilo ChatGPT (campo acima dos botões, cantos
+  arredondados, largura total, crescimento vertical, imePadding). CI #30 PASS (atualização sobre a
+  v0.1.3 + abertura + navegação no Android 16).
+- Link APK: https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.4/Hugo-AI-v0.1.4.apk
+- Pendente: teste físico no Realme GT3; motor llama.cpp nativo (etapa 3) ainda desativado no APK.
 
 ## v0.1.1 disponível para instalação
 

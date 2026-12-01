@@ -1,5 +1,12 @@
 # Resultados de testes
 
+## Validação da Release v0.1.4 — PASS (CI #30)
+
+[E] Build Android OK (arm64-v8a, debug); assinatura apksigner OK; badging versionName=0.1.4 OK.
+[E] Teste de fumaça Android 16 (API 36): instalação da base v0.1.3 → atualização para v0.1.4 →
+    abertura (Status: ok) → navegação pela gaveta até o módulo Programação → sem crash/ANR. PASS.
+[G] Teste físico no Realme GT3 pendente. SHA-256 do APK: 42ef85e7847fd901da61233f724d860248b7705a092d6c30247540767c232b41.
+
 ## Validação da Release v0.1.3 — PASS (CI #28)
 
 [E] Build Android OK (arm64-v8a, debug); assinatura apksigner OK; badging versionName=0.1.3 OK.
