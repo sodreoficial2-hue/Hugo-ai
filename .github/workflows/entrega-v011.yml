@@ -1,0 +1,102 @@
+name: Entrega v0.1.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/entrega-v011.yml']
+  workflow_dispatch:
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SOURCE: dfa0394d8c5c613bbfe9aa41c9b121dc0af73ec9
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Recupera compilação verificada
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15503453925" | jq -e --arg sha "$SOURCE" '.workflow_run.head_sha == $sha and .expired == false'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15503453925/zip" > build.zip
+          echo 'ef16a7ae58a35b2d265f177b9e6f5f0a67f23c69b736f08c936113f8fa37c42b  build.zip' | sha256sum -c -
+          unzip -j build.zip app-debug.apk
+      - name: Assina com a identidade permanente do projeto
+        env:
+          SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
+          jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
+          unset SIGNING
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.1.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.1.apk
+          unzip -tq Hugo-AI-v0.1.1.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.1.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.1'" "$work/badging"
+          grep -Fx "sdkVersion:'30'" "$work/badging"
+          grep -Fx "targetSdkVersion:'35'" "$work/badging"
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile("Hugo-AI-v0.1.1.apk") as apk:
+              abis = {p.split("/")[1] for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")}
+              print("ABIs:", sorted(abis) or "DEX independente de ABI")
+              assert not abis or "arm64-v8a" in abis
+          PY
+          sha256sum Hugo-AI-v0.1.1.apk | tee Hugo-AI-v0.1.1.apk.sha256
+      - name: Prepara emulador API 35
+        id: emulator
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$sdk/sdkmanager" --version
+          sudo chmod a+rw /dev/kvm
+          "$sdk/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$sdk/avdmanager" create avd -n hugo -k "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd hugo -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 150 "$adb" wait-for-device
+          for i in {1..90}; do
+            if [[ $("$adb" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Testa instalação e inicialização
+        if: steps.emulator.outcome == 'success'
+        run: |
+          set -euo pipefail
+          adb="$ANDROID_HOME/platform-tools/adb"
+          if ! "$adb" shell getprop ro.product.cpu.abilist | grep -q arm64-v8a; then
+            echo 'Emulador sem suporte ARM64' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          "$adb" install -r Hugo-AI-v0.1.1.apk
+          "$adb" shell am start -W -n br.drael.hugo/.MainActivity | grep -F 'Status: ok'
+          sleep 5
+          "$adb" shell pidof br.drael.hugo
+          "$adb" logcat -b crash -d > "$RUNNER_TEMP/crashes"
+          if grep -F 'Process: br.drael.hugo,' "$RUNNER_TEMP/crashes"; then exit 1; fi
+          touch "$RUNNER_TEMP/smoke-ok"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hugo-ai-assinado-v0.1.1
+          path: Hugo-AI-v0.1.1.apk
+          if-no-files-found: error
+      - name: Publica e compara os bytes
+        run: |
+          set -euo pipefail
+          notes="Versão de teste arm64-v8a, Android 11 ou superior. Teste no Realme GT3 pendente. Motor offline desativado."
+          if [[ -f "$RUNNER_TEMP/smoke-ok" ]]; then notes+=" Instalação e abertura validadas em emulador API 35."; else notes+=" Teste de abertura no emulador pendente por limitação de infraestrutura."; fi
+          if ! gh release view v0.1.1 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v0.1.1 Hugo-AI-v0.1.1.apk Hugo-AI-v0.1.1.apk.sha256 -R "$GITHUB_REPOSITORY" --target "$SOURCE" --prerelease --title "Hugo AI v0.1.1" --notes "$notes"
+          fi
+          gh release download v0.1.1 -R "$GITHUB_REPOSITORY" -p '*.apk' -D "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.1.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.1.apk"
+          stat -c '%s bytes' Hugo-AI-v0.1.1.apk
