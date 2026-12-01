@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import br.drael.hugo.core.HugoCore
@@ -55,7 +56,7 @@ fun MainScreen(core: HugoCore) {
         Scaffold(topBar = {
             TopAppBar(title = {
                 Column {
-                    Text("HUGO AI", style = MaterialTheme.typography.headlineSmall)
+                    Text("HUGO AI", style = MaterialTheme.typography.titleLarge)
                     Text(modulo, style = MaterialTheme.typography.labelMedium)
                 }
             })
@@ -89,7 +90,8 @@ fun MainScreen(core: HugoCore) {
 
 @Composable
 fun ChatPane(core: HugoCore, activity: Activity) {
-    val mensagens by core.chat.mensagens.collectAsState()
+    val clipboard = LocalClipboardManager.current
+    val mensagens by core.chat.mensagens.collectAsState(initial = emptyList())
     var texto by remember { mutableStateOf("") }
     var escutando by remember { mutableStateOf(false) }
     var fala by remember { mutableStateOf(true) }
@@ -106,7 +108,7 @@ fun ChatPane(core: HugoCore, activity: Activity) {
                     if (m.erro) Text("falha", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error)
                     OutlinedButton(onClick = {
-                        LocalClipboardManager.current.setText(AnnotatedString(m.texto.take(2000)))
+                        clipboard.setText(AnnotatedString(m.texto.take(2000)))
                     }, modifier = Modifier.padding(top = 4.dp)) {
                         Text("copiar", style = MaterialTheme.typography.labelSmall)
                     }
