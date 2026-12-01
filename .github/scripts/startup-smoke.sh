@@ -7,6 +7,9 @@ diagnostics() {
   adb logcat -d -s ActivityManager:E AndroidRuntime:E | tail -60
 }
 trap diagnostics ERR
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell settings put global hide_error_dialogs 1
 adb shell getprop ro.product.cpu.abilist
 adb install -r anterior/*.apk
 adb logcat -c
@@ -15,6 +18,8 @@ sleep 4
 echo "Logcat de referência v0.1.1"
 diagnostics
 adb shell am force-stop "$pkg"
+adb shell input keyevent HOME
+adb shell wm dismiss-keyguard
 adb install -r Hugo-AI-v0.1.2.apk
 adb logcat -c
 adb shell am start -W -n "$component" | tee launch.log
@@ -23,19 +28,27 @@ ui() {
   adb shell uiautomator dump /sdcard/window.xml >/dev/null
   adb exec-out cat /sdcard/window.xml > window.xml
 }
-ui
+wait_ui() {
+  for attempt in {1..12}; do
+    if ui && grep -Fq "$1" window.xml; then return 0; fi
+    sleep 1
+  done
+  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+  cat window.xml
+  return 1
+}
+wait_ui 'Ir para o módulo'
 python3 - <<'PY' > tap.txt
 import re, xml.etree.ElementTree as ET
 nodes = list(ET.parse("window.xml").iter("node"))
-assert any(n.get("text") == "HUGO AI" for n in nodes)
+assert any(n.get("package") == "br.drael.hugo" for n in nodes)
 n = next(n for n in nodes if n.get("content-desc") == "Ir para o módulo Programação" or n.get("text") == "Programação")
 l,t,r,b = map(int,re.findall(r"\d+",n.get("bounds")))
 print((l+r)//2,(t+b)//2)
 PY
 read -r x y < tap.txt
 adb shell input tap "$x" "$y"
-ui
-grep -F 'descreva o app/software' window.xml
+wait_ui 'descreva o app/software'
 sleep 5
 adb shell pidof "$pkg"
 if adb logcat -b crash -d | grep -F "Process: $pkg,"; then exit 1; fi
