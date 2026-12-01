@@ -107,7 +107,23 @@ jobs:
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-35;google_apis;x86_64"
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n hugo -k "system-images;android-35;google_apis;x86_64"
+          mkdir -p "$HOME/.android/avd/hugo.avd"
+          cat > "$HOME/.android/avd/hugo.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$HOME/.android/avd/hugo.avd
+          path.rel=avd/hugo.avd
+          target=android-35
+          EOF
+          cat > "$HOME/.android/avd/hugo.avd/config.ini" <<EOF
+          AvdId=hugo
+          abi.tag=x86_64
+          avd.ini.displayname=hugo
+          disk.dataPartition.size=10G
+          hw.cpu.ncore=4
+          hw.ramSize=4096
+          image.sysdir.1=system-images/android-35/google_apis/x86_64/
+          tag.id=google_apis
+          EOF
           "$ANDROID_HOME/emulator/emulator" -avd hugo -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
           timeout 300 adb wait-for-device
