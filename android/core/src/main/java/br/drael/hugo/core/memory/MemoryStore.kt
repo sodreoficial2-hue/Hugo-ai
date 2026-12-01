@@ -40,12 +40,13 @@ class MemoryStore(private val ctx: Context) {
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
 
-    fun listar(tipo: String? = null): List<Pair<Long, String>> =
-        if (tipo == null)
+    fun listar(tipo: String? = null): List<Pair<Long, String>> {
+        val c = if (tipo == null)
             db.rawQuery("SELECT id,conteudo FROM memoria WHERE suplantado=0 ORDER BY criado_em DESC LIMIT 500", null)
-            else
-                db.rawQuery("SELECT id,conteudo FROM memoria WHERE suplantado=0 AND tipo=? ORDER BY criado_em DESC LIMIT 500", arrayOf(tipo))
-        ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }
+        else
+            db.rawQuery("SELECT id,conteudo FROM memoria WHERE suplantado=0 AND tipo=? ORDER BY criado_em DESC LIMIT 500", arrayOf(tipo))
+        return c.use { cur -> buildList { while (cur.moveToNext()) add(cur.getLong(0) to cur.getString(1)) } }
+    }
 
     fun registrarProcedimento(nome: String, passos: List<String>) {
         db.delete("procedimentos", "nome=?", arrayOf(nome))

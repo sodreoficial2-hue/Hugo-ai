@@ -71,15 +71,24 @@ class ModelManager(private val ctx: Context) {
             _baixando.value = (_baixando.value + (modelo.id to 0.0))
             try {
                 for (tentativa in 1..5) {
-                    val conn = modelo.url.openConnection()
+                    val conn = java.net.URI(modelo.url).toURL().openConnection() as java.net.HttpURLConnection
                     conn.setRequestProperty("User-Agent", "hugo-ai/0.1")
                     if (feito > 0) conn.setRequestProperty("Range", "bytes=$feito-")
                     val codigo = conn.responseCode
                     if (codigo !in listOf(200, 206)) throw Exception("HTTP $codigo")
                     if (codigo == 200 && feito > 0L) { feito = 0L; parcial.writeBytes(ByteArray(0)) }
-                    conn.inputStream.use { in ->
-                        if (codigo == 206) parcial.outputStream().buffered().use { out -> in.copyTo(out, 1 shl 16) { atualizado -> feito += atualizado.toLong(); _baixando.value = _baixando.value + (modelo.id to ((feito.toDouble() / modelo.bytesEstimados).coerceIn(0.0, 1.0))) } }
-                        else parcial.outputStream().buffered().use { out -> in.copyTo(out, 1 shl 16) { atualizado -> feito += atualizado.toLong(); _baixando.value = _baixando.value + (modelo.id to ((feito.toDouble() / modelo.bytesEstimados).coerceIn(0.0, 1.0))) } }
+                    conn.inputStream.use { input ->
+                        val modo = if (codigo == 206) java.io.FileAppendMode.APPEND else java.io.FileAppendMode.WRITE
+                        parcial.outputStream(modo).buffered().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                feito += n.toLong()
+                                _baixando.value = _baixando.value + (modelo.id to ((feito.toDouble() / modelo.bytesEstimados.coerceAtLeast(1L)).coerceIn(0.0, 1.0)))
+                            }
+                        }
                     }
                     break
                 }
@@ -98,10 +107,9 @@ class ModelManager(private val ctx: Context) {
             if (parcial.exists()) { if (alvo.exists()) alvo.delete(); parcial.renameTo(alvo) }
             return
         }
-        val hash = MessageDigest.getInstance("SHA-256").use { md ->
-            parcial.inputStream().use { it.copyTo(java.io.ByteArrayOutputStream()).writeTo(md) }
-            md.digest().joinToString("") { "%02x".format(it) }
-        }
+        val md = MessageDigest.getInstance("SHA-256")
+        parcial.inputStream().use { it.copyTo(java.io.BufferedOutputStream(md)) }
+        val hash = md.digest().joinToString("") { "%02x".format(it) }
         if (hash != modelo.sha256) throw Exception("SHA-256 divergente")
         if (alvo.exists()) alvo.delete()
         parcial.renameTo(alvo)

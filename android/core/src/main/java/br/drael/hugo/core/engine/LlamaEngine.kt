@@ -11,7 +11,7 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
 
     override fun carregar(caminhoModelo: String): Boolean {
         if (!File(caminhoModelo).exists()) return false
-        val ok = Native.nativoCarregar(caminhoModelo, nCtx = 4096) == 0L
+        val ok = Native.nativoCarregar(caminhoModelo, 4096) == 0L
         if (ok) caminhoAtual = caminhoModelo
         return ok
     }
@@ -29,7 +29,8 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
     }
 
     companion object Native {
-        init { var carregada = false; try { System.loadLibrary("hugo_native"); carregada = true } catch (e: Throwable) {} }
+        @Volatile private var carregada = false
+        init { try { System.loadLibrary("hugo_native"); carregada = true } catch (e: Throwable) {} }
         @JvmStatic fun libPronta(): Boolean = carregada
         @JvmStatic external fun nativoCarregar(caminho: String, nctx: Int): Long
         @JvmStatic external fun nativoDescarregar()

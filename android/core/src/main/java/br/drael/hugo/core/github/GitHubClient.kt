@@ -44,7 +44,8 @@ class GitHubClient(private val ctx: Context) {
 
     fun listarRepos(): List<String> {
         val corpo = apiGet("/user/repos?per_page=100&sort=updated") ?: return emptyList()
-        return JSONArray(corpo).map { (it as JSONObject).optString("full_name") }
+        val arr = JSONArray(corpo)
+        return (0 until arr.length()).map { arr.getJSONObject(it).optString("full_name") }
     }
 
     fun criarRepo(nome: String, privado: Boolean): String {

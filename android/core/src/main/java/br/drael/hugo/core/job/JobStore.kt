@@ -15,12 +15,8 @@ data class Job(
  * retomarAbertos() recoloca jobs incompletos após reinicialização do app.
  */
 class JobStore(private val ctx: Context) {
-    private val db = ctx.openOrCreateDatabase("hugo_jobs.db", 0, object : SQLiteDatabase.Callback() {
-        override fun onConfigure(db: SQLiteDatabase) { db.execSQL("PRAGMA journal_mode=WAL") }
-        override fun onOpen(db: SQLiteDatabase) {}
-        override fun onCreate(db: SQLiteDatabase) {}
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
-    }).apply {
+    private val db = ctx.openOrCreateDatabase("hugo_jobs.db", 0, null).apply {
+        execSQL("PRAGMA journal_mode=WAL")
         execSQL("""CREATE TABLE IF NOT EXISTS jobs(
             id TEXT PRIMARY KEY, rotulo TEXT, categoria TEXT, ambiente TEXT,
             estado TEXT, checkpoint TEXT, criado_em INTEGER, atualizado_em INTEGER)""")

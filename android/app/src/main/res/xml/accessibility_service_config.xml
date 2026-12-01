@@ -5,4 +5,4 @@
     android:notificationTimeout="300"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
-    android:description="Permite ao HUGO AI ler e operar a tela com as autorizações definidas na Central de Permissões."/>
+    android:description="@string/accessibilidade_desc"/>

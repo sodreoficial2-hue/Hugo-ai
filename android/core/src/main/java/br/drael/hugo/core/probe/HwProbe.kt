@@ -42,9 +42,10 @@ class HwProbe(private val ctx: Context) {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val b = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val batteryLevel = try { b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) } catch (e: Exception) { -1 }
-        val batteryHealth = b.status
-        val batteryTemp = try { b.getIntProperty(BatteryManager.BATTERY_PROPERTY_TEMPERATURE) / 10.0 } catch (e: Exception) { 0.0 }
+        val batteryLevel = try { b.getIntProperty(4) /* BATTERY_PROPERTY_CAPACITY */ } catch (e: Exception) { -1 }
+        val batIntent = try { ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)) } catch (e: Exception) { null }
+        val batteryHealth = batIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val batteryTemp = try { b.getIntProperty(2) /* BATTERY_PROPERTY_TEMPERATURE */ / 10.0 } catch (e: Exception) { 0.0 }
 
         val freqs = (0 until Runtime.getRuntime().availableProcessors()).mapNotNull { i ->
             File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").let { f ->
@@ -70,7 +71,7 @@ class HwProbe(private val ctx: Context) {
             } catch (e: Exception) { /* sem permissão — normal sem root */ }
         }
 
-        val dm = DisplayMetrics().also { ctx.resources.displayMetrics.let { dm.apply(it) } }
+        val dm = DisplayMetrics().also { m -> ctx.resources.displayMetrics.let { m.apply(it) } }
 
         val rep = HardwareReport(
             fabricante = Build.MANUFACTURER, modelo = Build.MODEL, fingerprint = Build.FINGERPRINT,
@@ -112,7 +113,10 @@ class HwProbe(private val ctx: Context) {
         }
     }
 
-    fun telemetriaParaServidor(): JSONObject = json(relatorio ?: return JSONObject())
+    fun telemetriaParaServidor(): JSONObject {
+        val r = relatorio ?: return JSONObject()
+        return json(r)
+    }
 
     private fun json(r: HardwareReport) = JSONObject().apply {
         put("fabricante", r.fabricante); put("modelo", r.modelo); put("fingerprint", r.fingerprint)
