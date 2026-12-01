@@ -78,8 +78,7 @@ class ModelManager(private val ctx: Context) {
                     if (codigo !in listOf(200, 206)) throw Exception("HTTP $codigo")
                     if (codigo == 200 && feito > 0L) { feito = 0L; parcial.writeBytes(ByteArray(0)) }
                     conn.inputStream.use { input ->
-                        val modo = if (codigo == 206) java.io.FileAppendMode.APPEND else java.io.FileAppendMode.WRITE
-                        parcial.outputStream(modo).buffered().use { out ->
+                        java.io.FileOutputStream(parcial, codigo == 206).buffered().use { out ->
                             val buf = ByteArray(64 * 1024)
                             while (true) {
                                 val n = input.read(buf)
@@ -108,7 +107,14 @@ class ModelManager(private val ctx: Context) {
             return
         }
         val md = MessageDigest.getInstance("SHA-256")
-        parcial.inputStream().use { it.copyTo(java.io.BufferedOutputStream(md)) }
+        parcial.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            var count = input.read(buffer)
+            while (count != -1) {
+                md.update(buffer, 0, count)
+                count = input.read(buffer)
+            }
+        }
         val hash = md.digest().joinToString("") { "%02x".format(it) }
         if (hash != modelo.sha256) throw Exception("SHA-256 divergente")
         if (alvo.exists()) alvo.delete()
