@@ -8,32 +8,80 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** Fluxo do modo Chat: texto, voz (mesmo fluxo), memória consultada antes da resposta. */
+data class Mensagem(
+    val texto: String,
+    val autor: String = "assistente", // "usuario" | "assistente"
+    val erro: Boolean = false
+)
+
+/**
+ * Fluxo do modo Chat: texto e voz compartilham o mesmo caminho.
+ * Arquitetura híbrida: tenta o motor local primeiro; se indisponível,
+ * usa o provedor remoto autorizado (configurável); se nenhum estiver
+ * pronto, orienta o usuário de forma clara. Nunca simula resposta.
+ */
 class ChatFlow(private val core: HugoCore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _mensagens = MutableStateFlow<List<Mensagem>>(emptyList())
+    private val _ocupado = MutableStateFlow(false)
+
     val mensagens: Flow<List<Mensagem>> = _mensagens.asStateFlow()
+    val ocupado: Flow<Boolean> = _ocupado.asStateFlow()
+
+    fun novaConversa() {
+        _mensagens.value = emptyList()
+    }
 
     fun enviar(texto: String) {
-        if (texto.isBlank()) return
-        _mensagens.value = _mensagens.value + Mensagem(texto)
+        if (texto.isBlank() || _ocupado.value) return
+        _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario")
+        _ocupado.value = true
         scope.launch {
             try {
                 val contexto = core.memory.buscar(texto, k = 4)
                 val decisao = core.router.decidir(texto)
+
+                // 1) Motor local (llama.cpp) — prioridade quando pronto.
                 val motor = core.models.motorProntoParaChat()
-                if (motor == null) {
-                    responder("(nenhum modelo local carregado — baixe um em Configurações > Modelos)")
+                if (motor != null) {
+                    val resposta = core.engines.completar(texto, contexto) {}
+                    responder(resposta)
+                    core.memory.auditoria.gravar("chat", "local (${decisao.alvo}) · ${motor.id}")
                     return@launch
                 }
-                val resposta = core.engines.completar(texto, contexto) { }
-                responder(resposta)
-                core.memory.auditoria.gravar("chat", "roteado p/ ${decisao.alvo}: ${decisao.motivo}")
+
+                // 2) Provedor remoto autorizado (configurado pelo usuário).
+                if (core.settings.modoProcessamento != "local" && core.remote.configurado()) {
+                    val historico = _mensagens.value.takeLast(10).mapNotNull { m ->
+                        val role = when (m.autor) {
+                            "usuario" -> "user"
+                            else -> "assistant"
+                        }
+                        role to m.texto
+                    }
+                    val r = core.remote.completar(texto, contexto, historico)
+                    responder(r.texto)
+                    core.memory.auditoria.gravar("chat", "remoto: ${r.modelo}")
+                    return@launch
+                }
+
+                // 3) Nenhum motor disponível — orientação clara, sem fingir resposta.
+                responder(
+                    "Ainda não há um modelo de IA disponível neste aparelho.\n\n" +
+                        "Configure uma das opções em Configurações > Modelos e IA:\n" +
+                        "• Provedor remoto: informe o endereço do serviço, a chave da API e o modelo (ex.: OpenAI, OpenRouter, servidor próprio).\n" +
+                        "• Modelo local: baixe um modelo GGUF (exige o motor nativo compilado nesta versão).",
+                    erro = true
+                )
             } catch (e: Exception) {
-                responder("[falha no motor: ${e.message}]")
+                responder("[falha: ${e.message}]", erro = true)
+            } finally {
+                _ocupado.value = false
             }
         }
     }
 
-    private fun responder(t: String) { _mensagens.value = _mensagens.value + Mensagem(t) }
+    private fun responder(t: String, erro: Boolean = false) {
+        _mensagens.value = _mensagens.value + Mensagem(t, erro = erro)
+    }
 }

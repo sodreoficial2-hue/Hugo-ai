@@ -1,5 +1,11 @@
 # Resultados de testes
 
+## v0.1.3 — em validação (CI)
+
+Interface reorganizada e modo Chat funcional com provedor remoto configurável implementados.
+Validação pendente: build no GitHub Actions + teste de atualização/abertura/navegação no
+emulador Android 16 + teste físico no Realme GT3. Nada é considerado concluído sem esta evidência.
+
 ## Validação da Release v0.1.1
 
 Actions 46692052601: artefato de origem conferido, assinatura verificada com apksigner, ZIP íntegro e download da Release idêntico byte a byte. SHA-256 `9f78ccc24dcd381ca34cdd88d2e152c07fb33f471351f12ea833d82bd0c6f988`. Sem testes unitários nos módulos app e core (NO-SOURCE). Emulador API 35 não ficou disponível ao ADB no prazo; instalação e abertura pendentes, inclusive no GT3.

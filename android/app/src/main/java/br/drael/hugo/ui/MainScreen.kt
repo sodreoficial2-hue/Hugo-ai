@@ -3,8 +3,9 @@
 package br.drael.hugo.ui
 
 import android.app.Activity
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,18 +14,45 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,113 +62,285 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import br.drael.hugo.core.HugoCore
+import br.drael.hugo.core.Mensagem
+import br.drael.hugo.core.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// ---------------------------------------------------------------------------
+// Temas (claro/escuro + alto contraste) e escala de tipografia
+// ---------------------------------------------------------------------------
+
+private val AltoContrasteEscuro = darkColorScheme(
+    background = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    surfaceVariant = Color(0xFF1A1A1A),
+    primary = Color(0xFFFFFF00),
+    onPrimary = Color(0xFF000000),
+    secondary = Color(0xFF00E5FF),
+    onSecondary = Color(0xFF000000),
+    tertiary = Color(0xFFFF9E80),
+    error = Color(0xFFFF5252),
+    onError = Color(0xFF000000),
+    onBackground = Color(0xFFFFFFFF),
+    onSurface = Color(0xFFFFFFFF),
+    outline = Color(0xFFFFFFFF),
+)
+
+private val AltoContrasteClaro = lightColorScheme(
+    background = Color(0xFFFFFFFF),
+    surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFE0E0E0),
+    primary = Color(0xFF0000FF),
+    onPrimary = Color(0xFFFFFFFF),
+    secondary = Color(0xFF00695C),
+    onSecondary = Color(0xFFFFFFFF),
+    error = Color(0xFFB00020),
+    onError = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF000000),
+    onSurface = Color(0xFF000000),
+    outline = Color(0xFF000000),
+)
+
+@Composable
+fun HugoTheme(settings: SettingsStore, content: @Composable () -> Unit) {
+    val colorScheme = when {
+        settings.temaEscuro && settings.altoContraste -> AltoContrasteEscuro
+        settings.temaEscuro -> darkColorScheme()
+        settings.altoContraste -> AltoContrasteClaro
+        else -> lightColorScheme()
+    }
+    val densidade = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = densidade.density,
+            fontScale = densidade.fontScale * settings.escalaTexto
+        )
+    ) {
+        MaterialTheme(colorScheme = colorScheme) { content() }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Navegação e tela principal
+// ---------------------------------------------------------------------------
+
+private data class Modulo(val nome: String, val icone: ImageVector)
+
 private val MODULOS = listOf(
-    "Chat", "Programação", "Assistente", "Estúdio Criativo", "Inteligência Musical",
-    "Memória", "Central de Tarefas", "Autodesenvolvimento", "Configurações",
+    Modulo("Chat", Icons.Filled.Chat),
+    Modulo("Programação", Icons.Filled.Code),
+    Modulo("Assistente", Icons.Filled.Smartphone),
+    Modulo("Estúdio Criativo", Icons.Filled.Palette),
+    Modulo("Inteligência Musical", Icons.Filled.MusicNote),
+    Modulo("Memória", Icons.Filled.Memory),
+    Modulo("Central de Tarefas", Icons.Filled.Checklist),
+    Modulo("Autodesenvolvimento", Icons.Filled.AutoAwesome),
+    Modulo("Configurações", Icons.Filled.Settings),
 )
 
 @Composable
 fun MainScreen(core: HugoCore, activity: Activity) {
-    var modulo by remember { mutableStateOf("Chat") }
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Scaffold(topBar = {
-            TopAppBar(title = {
-                Column {
-                    Text("HUGO AI", style = MaterialTheme.typography.titleLarge)
-                    Text(modulo, style = MaterialTheme.typography.labelMedium)
-                }
-            })
-        }) { pad ->
-            Column(Modifier.padding(pad).fillMaxSize()) {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+    val settings = remember { core.settings }
+    var moduloNome by remember { mutableStateOf("Chat") }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    HugoTheme(settings) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                ModalDrawerSheet {
+                    Text(
+                        "HUGO AI",
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                    Text(
+                        "módulos",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
                     MODULOS.forEach { m ->
-                        OutlinedButton(
-                            onClick = { modulo = m },
-                            modifier = Modifier.semantics { contentDescription = "Ir para o módulo $m" }
-                        ) { Text(m, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                        NavigationDrawerItem(
+                            label = { Text(m.nome) },
+                            icon = { Icon(m.icone, contentDescription = null) },
+                            selected = m.nome == moduloNome,
+                            onClick = {
+                                moduloNome = m.nome
+                                scope.launch { drawerState.close() }
+                            },
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                when (modulo) {
-                    "Chat" -> ChatPane(core, activity)
-                    "Programação" -> ProgramacaoPane(core)
-                    "Autodesenvolvimento" -> AutoPane(core)
-                    "Memória" -> MemoriaPane(core)
-                    "Central de Tarefas" -> TarefasPane(core)
-                    "Configurações" -> ConfigPane(core)
-                    else -> Placeholder(modulo)
+            }
+        ) {
+            Scaffold(topBar = {
+                TopAppBar(
+                    title = { Text(if (moduloNome == "Chat") "HUGO AI" else moduloNome) },
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Filled.Menu, contentDescription = "Abrir menu de módulos")
+                        }
+                    }
+                )
+            }) { pad ->
+                Box(Modifier.padding(pad).fillMaxSize()) {
+                    when (moduloNome) {
+                        "Chat" -> ChatPane(core, activity, settings)
+                        "Programação" -> ProgramacaoPane(core)
+                        "Autodesenvolvimento" -> AutoPane(core)
+                        "Memória" -> MemoriaPane(core)
+                        "Central de Tarefas" -> TarefasPane(core)
+                        "Configurações" -> ConfigPane(core, settings)
+                        else -> Placeholder(moduloNome)
+                    }
                 }
             }
         }
     }
 }
 
+// ---------------------------------------------------------------------------
+// Modo Chat
+// ---------------------------------------------------------------------------
+
 @Composable
-fun ChatPane(core: HugoCore, activity: Activity) {
-    val clipboard = LocalClipboardManager.current
+fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
     val mensagens by core.chat.mensagens.collectAsState(initial = emptyList())
+    val ocupado by core.chat.ocupado.collectAsState(initial = false)
     var texto by remember { mutableStateOf("") }
     var escutando by remember { mutableStateOf(false) }
-    var fala by remember { mutableStateOf(true) }
-    LaunchedEffect(mensagens.lastOrNull()?.texto) {
-        val ultima = mensagens.lastOrNull() ?: return@LaunchedEffect
-        if (!ultima.erro && ultima.texto.length > 2) core.voice.falar(ultima.texto)
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(mensagens.size) {
+        if (mensagens.isNotEmpty()) listState.animateScrollToItem(mensagens.size - 1)
     }
     LaunchedEffect(escutando) { if (escutando) { delay(9000); escutando = false } }
+    LaunchedEffect(mensagens.lastOrNull()?.texto) {
+        val ultima = mensagens.lastOrNull() ?: return@LaunchedEffect
+        if (!ultima.erro && ultima.autor == "assistente" && ultima.texto.length > 2) {
+            core.voice.falar(ultima.texto)
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp)) {
-            items(mensagens) { m ->
-                Column(Modifier.padding(vertical = 6.dp)) {
-                    Text(m.texto, style = MaterialTheme.typography.bodyLarge)
-                    if (m.erro) Text("falha", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(onClick = {
-                        clipboard.setText(AnnotatedString(m.texto.take(2000)))
-                    }, modifier = Modifier.padding(top = 4.dp)) {
-                        Text("copiar", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = { core.chat.novaConversa() },
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Iniciar nova conversa" }
+            ) { Text("＋ nova conversa") }
+            OutlinedButton(
+                onClick = { core.voice.alternarFala() },
+                modifier = Modifier.semantics { contentDescription = "Ligar ou desligar a leitura das respostas em voz alta" }
+            ) { Text(if (core.voice.falaAtiva) "voz: ligada" else "voz: desligada") }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(mensagens) { m -> Bolha(m) }
+            if (ocupado) item {
+                Text(
+                    "pensando…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                if (escutando) core.voice.pararTranscricao()
-                else {
-                    escutando = true
-                    core.voice.iniciarTranscricao(activity) { t ->
-                        if (t.isNotBlank()) core.chat.enviar(t)
-                        escutando = false
-                    }
+
+        Row(
+            Modifier.fillMaxWidth().padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    // Anexo multimídia: implementação real na etapa 6 (ROADMAP).
+                    core.chat.enviar("(anexo multimídia ainda não disponível nesta versão — disponível na etapa 6)")
+                },
+                modifier = Modifier.height(56.dp).semantics {
+                    contentDescription = "Anexar imagem, documento, áudio ou vídeo"
                 }
-            }) { Text(if (escutando) "parar" else "falar", style = MaterialTheme.typography.bodyMedium) }
-            OutlinedButton(onClick = {
-                core.voice.alternarFala(); fala = core.voice.falaAtiva
-            }) { Text(if (core.voice.falaAtiva) "voz:on" else "voz:off", style = MaterialTheme.typography.bodyMedium) }
+            ) { Text("＋") }
+            OutlinedButton(
+                onClick = {
+                    if (escutando) core.voice.pararTranscricao()
+                    else {
+                        escutando = true
+                        core.voice.iniciarTranscricao(activity) { t ->
+                            if (t.isNotBlank()) core.chat.enviar(t)
+                            escutando = false
+                        }
+                    }
+                },
+                modifier = Modifier.height(56.dp).semantics {
+                    contentDescription = if (escutando) "Parar de escutar" else "Falar"
+                }
+            ) { Text(if (escutando) "⏹" else "🎤") }
             OutlinedTextField(
-                value = texto, onValueChange = { texto = it },
-                modifier = Modifier.weight(1f), label = { Text("escreva ou fale") }
+                value = texto,
+                onValueChange = { texto = it },
+                modifier = Modifier.weight(1f),
+                label = { Text("escreva ou fale") },
+                maxLines = 4
             )
-            Button(onClick = {
-                val t = texto.trim()
-                if (t.isNotEmpty()) { core.chat.enviar(t); texto = "" }
-            }) { Text("enviar") }
+            Button(
+                onClick = {
+                    val t = texto.trim()
+                    if (t.isNotEmpty()) { core.chat.enviar(t); texto = "" }
+                },
+                enabled = texto.isNotBlank() && !ocupado,
+                modifier = Modifier.height(56.dp).semantics { contentDescription = "Enviar mensagem" }
+            ) { Text("enviar") }
         }
     }
 }
+
+@Composable
+private fun Bolha(m: Mensagem) {
+    val usuario = m.autor == "usuario"
+    val bg = if (usuario) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    val fg = if (usuario) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (usuario) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(color = bg, shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(12.dp).fillMaxWidth(0.85f)) {
+                Text(m.texto, style = MaterialTheme.typography.bodyLarge, color = fg)
+                if (m.erro) {
+                    Text(
+                        "falha",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Modo Programação
+// ---------------------------------------------------------------------------
 
 @Composable
 fun ProgramacaoPane(core: HugoCore) {
@@ -168,6 +368,10 @@ fun ProgramacaoPane(core: HugoCore) {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Autodesenvolvimento
+// ---------------------------------------------------------------------------
 
 @Composable
 fun AutoPane(core: HugoCore) {
@@ -211,6 +415,10 @@ fun AutoPane(core: HugoCore) {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Memória
+// ---------------------------------------------------------------------------
 
 @Composable
 fun MemoriaPane(core: HugoCore) {
@@ -261,6 +469,10 @@ private fun TextButtonExclui(core: HugoCore, id: Long) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Central de Tarefas
+// ---------------------------------------------------------------------------
+
 @Composable
 fun TarefasPane(core: HugoCore) {
     var refresh by remember { mutableStateOf(0) }
@@ -287,23 +499,84 @@ fun TarefasPane(core: HugoCore) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Configurações
+// ---------------------------------------------------------------------------
+
 @Composable
-fun ConfigPane(core: HugoCore) {
-    val probeFluxo by core.probe.fluxoRelatorio.collectAsState()
+fun ConfigPane(core: HugoCore, settings: SettingsStore) {
     val baixando by core.models.baixando.collectAsState()
-    var token by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
     var srv by remember { mutableStateOf(core.github.servidor) }
     var repo by remember { mutableStateOf(core.github.repoProprio) }
+    var token by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("hardware detectado automaticamente:", style = MaterialTheme.typography.titleSmall)
+
+    var provUrl by remember { mutableStateOf(settings.provedorUrl) }
+    var provKey by remember { mutableStateOf(settings.provedorChave) }
+    var provModel by remember { mutableStateOf(settings.provedorModelo) }
+    var modo by remember { mutableStateOf(settings.modoProcessamento) }
+    var temaEscuro by remember { mutableStateOf(settings.temaEscuro) }
+    var altoContraste by remember { mutableStateOf(settings.altoContraste) }
+    var escalaTexto by remember { mutableStateOf(settings.escalaTexto) }
+    var tamanhoElementos by remember { mutableStateOf(settings.tamanhoElementos) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Modelos e IA", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Para respostas reais imediatas, configure um provedor remoto compatível com a API OpenAI " +
+                "(OpenAI, OpenRouter, Groq ou seu próprio servidor). O motor local assume quando estiver pronto.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        OutlinedTextField(value = provUrl, onValueChange = { provUrl = it }, singleLine = true,
+            label = { Text("Endereço do serviço (ex.: https://api.openai.com)") })
+        OutlinedTextField(value = provKey, onValueChange = { provKey = it }, singleLine = true,
+            label = { Text("Chave da API") })
+        OutlinedTextField(value = provModel, onValueChange = { provModel = it }, singleLine = true,
+            label = { Text("Modelo (ex.: gpt-4o-mini)") })
+        Text("Processamento:", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("automatico", "local", "remoto").forEach { opcao ->
+                OutlinedButton(
+                    onClick = { modo = opcao },
+                    border = if (modo == opcao) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                ) { Text(opcao) }
+            }
+        }
+        Button(onClick = {
+            settings.provedorUrl = provUrl.trim()
+            settings.provedorChave = provKey.trim()
+            settings.provedorModelo = provModel.trim()
+            settings.modoProcessamento = modo
+            msg = "provedor remoto salvo"
+        }) { Text("salvar provedor") }
+
+        Text("Acessibilidade", style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Tema escuro", modifier = Modifier.weight(1f))
+            Switch(checked = temaEscuro, onCheckedChange = { temaEscuro = it; settings.temaEscuro = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Alto contraste", modifier = Modifier.weight(1f))
+            Switch(checked = altoContraste, onCheckedChange = { altoContraste = it; settings.altoContraste = it })
+        }
+        Text("Tamanho do texto: ${(escalaTexto * 100).toInt()}%")
+        Slider(value = escalaTexto, onValueChange = { escalaTexto = it; settings.escalaTexto = it },
+            valueRange = 0.8f..1.6f)
+        Text("Tamanho dos botões: ${(tamanhoElementos * 100).toInt()}%")
+        Slider(value = tamanhoElementos, onValueChange = { tamanhoElementos = it; settings.tamanhoElementos = it },
+            valueRange = 0.9f..1.5f)
+
+        Text("Hardware detectado automaticamente", style = MaterialTheme.typography.titleMedium)
         Text(core.probe.resumoTexto(), style = MaterialTheme.typography.bodyMedium)
         OutlinedButton(onClick = {
             scope.launch(Dispatchers.IO) { core.probe.coletarERegistrar() }
         }) { Text("recapturar telemetria") }
 
-        Text("integração GitHub:", style = MaterialTheme.typography.titleSmall)
+        Text("Integração GitHub", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(value = token, onValueChange = { token = it }, singleLine = true,
             label = { Text("token PAT (escopo repo)") })
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -312,8 +585,7 @@ fun ConfigPane(core: HugoCore) {
             }) { Text("conectar") }
             OutlinedButton(onClick = {
                 scope.launch(Dispatchers.IO) {
-                    val repos = core.github.listarRepos()
-                    msg = if (repos.isEmpty()) "nenhum repositório" else repos.take(15).joinToString("\n")
+                    msg = core.github.listarRepos().take(15).joinToString("\n")
                 }
             }) { Text("listar repositórios") }
         }
@@ -322,39 +594,42 @@ fun ConfigPane(core: HugoCore) {
             label = { Text("repositório do Hugo AI (owner/repo)") })
         OutlinedTextField(value = srv, onValueChange = { srv = it }, singleLine = true,
             label = { Text("servidor api-gateway (https://vps:porta)") })
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Button(onClick = {
-                core.github.repoProprio = repo
-                core.github.servidor = srv
-                msg = "configuração salva"
-            }) { Text("salvar") }
-        }
+        Button(onClick = {
+            core.github.repoProprio = repo
+            core.github.servidor = srv
+            msg = "configuração salva"
+        }) { Text("salvar GitHub") }
+
         if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall)
 
-        Text("modelos (download retomável, sem limite):", style = MaterialTheme.typography.titleSmall)
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(core.models.catalogo) { m ->
-                val est = core.models.estados[m.id]
-                val prog = baixando[m.id]
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${m.nome} [${m.classe}]", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "%.2f GB · %s%s".format(
-                                    m.bytesEstimados / 1e9,
-                                    est?.mensagem ?: "?",
-                                    if (prog != null) " · baixando ${(prog * 100).toInt()}%" else ""),
-                                style = MaterialTheme.typography.labelSmall)
-                        }
-                        OutlinedButton(enabled = prog == null,
-                            onClick = { scope.launch(Dispatchers.IO) { core.models.baixar(m) } }) { Text("baixar") }
+        Text("Modelos locais (download retomável)", style = MaterialTheme.typography.titleMedium)
+        core.models.catalogo.forEach { m ->
+            val est = core.models.estados[m.id]
+            val prog = baixando[m.id]
+            Column(Modifier.padding(vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${m.nome} [${m.classe}]", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "%.2f GB · %s%s".format(
+                                m.bytesEstimados / 1e9,
+                                est?.mensagem ?: "?",
+                                if (prog != null) " · baixando ${(prog * 100).toInt()}%" else ""
+                            ),
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
+                    OutlinedButton(enabled = prog == null,
+                        onClick = { scope.launch(Dispatchers.IO) { core.models.baixar(m) } }) { Text("baixar") }
                 }
             }
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Placeholder para módulos em etapas futuras
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun Placeholder(nome: String) {
@@ -365,6 +640,7 @@ private fun Placeholder(nome: String) {
             "Entrada do módulo disponível. Implementação completa nas próximas etapas do ROADMAP " +
                 "(Assistente: etapa 5 · Estúdio Criativo: etapa 6 · Inteligência Musical: etapa 6). " +
                 "O estado detalhado está em PROJECT_STATE.md.",
-            style = MaterialTheme.typography.bodyLarge)
+            style = MaterialTheme.typography.bodyLarge
+        )
     }
 }
