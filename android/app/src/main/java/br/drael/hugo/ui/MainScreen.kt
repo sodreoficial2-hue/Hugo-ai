@@ -51,9 +51,8 @@ private val MODULOS = listOf(
 )
 
 @Composable
-fun MainScreen(core: HugoCore) {
+fun MainScreen(core: HugoCore, activity: Activity) {
     var modulo by remember { mutableStateOf("Chat") }
-    val activity = LocalContext.current as Activity
     MaterialTheme(colorScheme = darkColorScheme()) {
         Scaffold(topBar = {
             TopAppBar(title = {

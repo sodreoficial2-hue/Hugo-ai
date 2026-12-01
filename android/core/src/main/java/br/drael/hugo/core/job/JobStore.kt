@@ -16,7 +16,7 @@ data class Job(
  */
 class JobStore(private val ctx: Context) {
     private val db = ctx.openOrCreateDatabase("hugo_jobs.db", 0, null).apply {
-        execSQL("PRAGMA journal_mode=WAL")
+        enableWriteAheadLogging()
         execSQL("""CREATE TABLE IF NOT EXISTS jobs(
             id TEXT PRIMARY KEY, rotulo TEXT, categoria TEXT, ambiente TEXT,
             estado TEXT, checkpoint TEXT, criado_em INTEGER, atualizado_em INTEGER)""")

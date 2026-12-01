@@ -19,11 +19,8 @@ class VoiceKit(private val ctx: Context) {
     var falaAtiva: Boolean = true
         private set
 
-    init {
-        tts = TextToSpeech(ctx) { status ->
-            if (status == TextToSpeech.SUCCESS) tts?.language = Locale("pt", "BR")
-        }
-    }
+    private var pendingSpeech: String? = null
+    private var ready = false
 
     fun iniciarTranscricao(activity: Activity, onTexto: (String) -> Unit) {
         pararTranscricao()
@@ -59,8 +56,27 @@ class VoiceKit(private val ctx: Context) {
 
     fun falar(texto: String) {
         if (!falaAtiva || texto.isBlank()) return
-        tts?.stop()
-        tts?.speak(texto.take(1200), TextToSpeech.QUEUE_FLUSH, null, "hugo-${System.currentTimeMillis()}")
+        pendingSpeech = texto.take(1200)
+        if (tts == null) {
+            tts = TextToSpeech(ctx) { status ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    ready = status == TextToSpeech.SUCCESS
+                    if (ready) {
+                        tts?.language = Locale("pt", "BR")
+                        speakPending()
+                    } else {
+                        tts?.shutdown()
+                        tts = null
+                    }
+                }
+            }
+        } else if (ready) speakPending()
+    }
+
+    private fun speakPending() {
+        val text = pendingSpeech ?: return
+        pendingSpeech = null
+        if (falaAtiva) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "hugo-${System.currentTimeMillis()}")
     }
 
     fun alternarFala() { falaAtiva = !falaAtiva; if (!falaAtiva) tts?.stop() }

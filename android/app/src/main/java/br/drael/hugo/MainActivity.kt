@@ -8,6 +8,6 @@ import br.drael.hugo.ui.MainScreen
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MainScreen((application as HugoApp).core) }
+        setContent { MainScreen((application as HugoApp).core, this) }
     }
 }

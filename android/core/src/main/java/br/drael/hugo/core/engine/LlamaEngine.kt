@@ -10,14 +10,14 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
     private var caminhoAtual: String? = null
 
     override fun carregar(caminhoModelo: String): Boolean {
-        if (!File(caminhoModelo).exists()) return false
+        if (!disponivel() || !File(caminhoModelo).exists()) return false
         val ok = Native.nativoCarregar(caminhoModelo, 4096) == 0L
         if (ok) caminhoAtual = caminhoModelo
         return ok
     }
 
-    override fun descarregar() { Native.nativoDescarregar(); caminhoAtual = null }
-    override fun pronto(): Boolean = Native.nativoPronto()
+    override fun descarregar() { if (disponivel()) Native.nativoDescarregar(); caminhoAtual = null }
+    override fun pronto(): Boolean = disponivel() && Native.nativoPronto()
     override fun disponivel(): Boolean = Native.libPronta()
 
     override fun completar(prompt: String, contexto: List<String>, onChunk: (String) -> Unit): String {

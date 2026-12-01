@@ -49,7 +49,7 @@ jobs:
       - name: Sube artefato APK
         uses: actions/upload-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.1
+          name: hugo-ai-debug-v0.1.2
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -66,15 +66,15 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.2]'))
     needs: [android, server]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.1
+          name: hugo-ai-debug-v0.1.2
       - name: Assina com a identidade permanente do projeto
         env:
           SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
@@ -87,66 +87,49 @@ jobs:
           jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
           jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
           unset SIGNING
-          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.1.apk app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.1.apk
-          unzip -tq Hugo-AI-v0.1.1.apk
-          "$tools/aapt" dump badging Hugo-AI-v0.1.1.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.1'" "$work/badging"
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.2.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.2.apk
+          unzip -tq Hugo-AI-v0.1.2.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.2.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.2'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Hugo-AI-v0.1.1.apk") as apk:
+          with ZipFile("Hugo-AI-v0.1.2.apk") as apk:
               abis = {p.split("/")[1] for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")}
               print("ABIs:", sorted(abis) or "DEX independente de ABI")
               assert not abis or "arm64-v8a" in abis
           PY
-          sha256sum Hugo-AI-v0.1.1.apk | tee Hugo-AI-v0.1.1.apk.sha256
-      - name: Testa instalação e abertura no emulador API 35
+          sha256sum Hugo-AI-v0.1.2.apk | tee Hugo-AI-v0.1.2.apk.sha256
+      - name: Prepara teste de atualização
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
+          gh release download v0.1.1 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
           sudo chmod a+rw /dev/kvm
-          echo "DIAG: PATH=$PATH"
-          for b in timeout adb java dig nslookup curl perl sh dash; do printf "%s => " "$b"; command -v "$b" || echo AUSENTE; done
-          set +e
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-35;google_apis;x86_64"
-          RC_SM=$?
-          set -e
-          echo "RC sdkmanager = $RC_SM"
-          [ "$RC_SM" -eq 0 ]
-          mkdir -p "$HOME/.android/avd/hugo.avd"
-          cat > "$HOME/.android/avd/hugo.ini" <<EOF
-          avd.ini.encoding=UTF-8
-          path=$HOME/.android/avd/hugo.avd
-          path.rel=avd/hugo.avd
-          target=android-35
-          EOF
-          cat > "$HOME/.android/avd/hugo.avd/config.ini" <<EOF
-          AvdId=hugo
-          abi.tag=x86_64
-          avd.ini.displayname=hugo
-          disk.dataPartition.size=10G
-          hw.cpu.ncore=4
-          hw.ramSize=4096
-          image.sysdir.1=system-images/android-35/google_apis/x86_64/
-          tag.id=google_apis
-          EOF
-          "$ANDROID_HOME/emulator/emulator" -avd hugo -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
-          adb install -r Hugo-AI-v0.1.1.apk
-          adb shell am start -W -n br.drael.hugo/.MainActivity | tee "$RUNNER_TEMP/start.log"
-          grep -F 'Status: ok' "$RUNNER_TEMP/start.log"
-          sleep 5
-          adb shell pidof br.drael.hugo
-          adb logcat -b crash -d > "$RUNNER_TEMP/crashes"
-          if grep -F 'Process: br.drael.hugo,' "$RUNNER_TEMP/crashes"; then exit 1; fi
+          # O emulador e a imagem precisam compartilhar o disco com o SDK.
+          sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet /opt/ghc
+          df -h .
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - name: Testa abertura e navegação no Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: bash source/.github/scripts/startup-smoke.sh
       - name: Publica e confere o APK da Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.1 Hugo-AI-v0.1.1.apk Hugo-AI-v0.1.1.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.1" --notes "Primeira versão de teste Android (API 30+), assinada para atualizações. Motor llama.cpp desativado nesta versão. Teste no Realme GT3 pendente."
-          gh release download v0.1.1 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
-          cmp Hugo-AI-v0.1.1.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.1.apk"
+          gh release create v0.1.2 Hugo-AI-v0.1.2.apk Hugo-AI-v0.1.2.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.2" --notes "Correção de inicialização, assinada para atualizar a v0.1.1. Instalação, abertura e navegação verificadas em emulador Android 16. Motor llama.cpp desativado nesta versão. Teste no Realme GT3 pendente."
+          gh release download v0.1.2 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.2.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.2.apk"

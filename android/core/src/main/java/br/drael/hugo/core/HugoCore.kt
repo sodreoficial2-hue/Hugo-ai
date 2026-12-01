@@ -19,13 +19,19 @@ data class Mensagem(val texto: String, val erro: Boolean = false)
  */
 class HugoCore private constructor(private val ctx: Context) {
     val probe = HwProbe(ctx)
-    val memory = MemoryStore(ctx)
-    val jobs = JobStore(ctx)
-    val models = ModelManager(ctx)
-    val engines = EngineRegistry(models)
+    val memory by lazy { MemoryStore(ctx) }
+    val jobs by lazy { JobStore(ctx) }
+    private val inference by lazy {
+        val manager = ModelManager(ctx)
+        val registry = EngineRegistry(manager)
+        manager.setEngines(registry)
+        manager to registry
+    }
+    val models get() = inference.first
+    val engines get() = inference.second
     val router = Router(probe)
     val voice = VoiceKit(ctx)
-    val github = GitHubClient(ctx)
+    val github by lazy { GitHubClient(ctx) }
     val coding = CodingService(this)
     val selfdev = SelfDev(this)
     val chat = ChatFlow(this)
@@ -33,9 +39,7 @@ class HugoCore private constructor(private val ctx: Context) {
     companion object {
         @JvmStatic
         fun create(ctx: Context): HugoCore {
-            val c = HugoCore(ctx.applicationContext)
-            c.models.setEngines(c.engines)
-            return c
+            return HugoCore(ctx.applicationContext)
         }
     }
 
