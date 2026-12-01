@@ -1,5 +1,20 @@
 # Estado do projeto — resumo para retomada
 
+## 2026-12-01 (tarde) — token 'drael 2' e status exato do Actions
+
+- Token drael 2: Contents R/W OK (push funciona), Workflows OK (ci.yml aceito), Releases LEITURA OK (/releases -> 200, vazio).
+- Actions: 403 em TODOS os endpoints (/actions/runs, /actions/workflows, check-runs, commit statuses):
+  'Resource not accessible by personal access token'. Sem esse escopo e sem pagina web visivel pelo token,
+  NAO da para monitorar execucoes nem baixar artefatos pela API.
+- Evidencia do dono: os 4 commits recentes nao mostram execucoes de CI na UI. Hipotese principal:
+  Actions NAO ativadas na conta (planos gratis exigem habilitacao explicita em Billing/Actions para criar execucoes).
+- ATOS PENDENTES DO DONO: (1) token drael 2 -> Edit -> Actions: Read and write (+ Releases: Read and write);
+  (2) checar aba Actions do repositorio: se aparecer banner de habilitacao/billing, habilitar (gratis no plano free);
+  (3) responder 'ok' quando os dois estiverem feitos.
+- A partir dai: disparo novo push se necessario, acompanho o run, corrijo erros iterativamente,
+  valido o APK (signed debug keystore gerado no runner, arm64-v8a) e crio a Release v0.1.1 com asset.
+
+
 ## 2026-12-01 — Publicacao no GitHub (sodreoficial2-hue/Hugo-ai, privado)
 
 - Repositorio criado pelo dono (privado, branch main). Token fine-grained autorizado para Hugo-ai.
