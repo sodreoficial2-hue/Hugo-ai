@@ -49,14 +49,24 @@ CHECK
   if python3 - <<'PY' > tap.txt
 import re, xml.etree.ElementTree as ET
 nodes = list(ET.parse("window.xml").iter("node"))
-assert any(n.get("package") == "br.drael.hugo" for n in nodes)
-n = next(n for n in nodes if n.get("content-desc") == "Ir para o módulo Programação" or n.get("text") == "Programação")
+n = next(n for n in nodes if n.get("text") == "Programação")
 l,t,r,b = map(int,re.findall(r"\d+",n.get("bounds")))
 print((l+r)//2,(t+b)//2)
 PY
   then
     read -r x y < tap.txt
-    echo "Toque no módulo em $x $y"
+    echo "Toque no módulo Programação em $x $y"
+    adb shell input tap "$x" "$y"
+  elif python3 - <<'PY' > tap.txt
+import re, xml.etree.ElementTree as ET
+nodes = list(ET.parse("window.xml").iter("node"))
+n = next(n for n in nodes if n.get("content-desc") == "Abrir menu de módulos")
+l,t,r,b = map(int,re.findall(r"\d+",n.get("bounds")))
+print((l+r)//2,(t+b)//2)
+PY
+  then
+    read -r x y < tap.txt
+    echo "Abre gaveta de módulos em $x $y"
     adb shell input tap "$x" "$y"
   fi
   sleep 2
