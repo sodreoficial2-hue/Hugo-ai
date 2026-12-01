@@ -1,5 +1,9 @@
 # Resultados de testes
 
+## Validação da Release v0.1.1
+
+Actions 46692052601: artefato de origem conferido, assinatura verificada com apksigner, ZIP íntegro e download da Release idêntico byte a byte. SHA-256 `9f78ccc24dcd381ca34cdd88d2e152c07fb33f471351f12ea833d82bd0c6f988`. Sem testes unitários nos módulos app e core (NO-SOURCE). Emulador API 35 não ficou disponível ao ADB no prazo; instalação e abertura pendentes, inclusive no GT3.
+
 Regras: cada entrada tem data, ambiente (**[E]** emulador/sandbox, **[V]** VPS, **[G]** GT3
 físico), comando/artefato e resultado. Falha registrada é resultado também.
 
