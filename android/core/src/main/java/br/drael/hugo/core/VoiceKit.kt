@@ -1,0 +1,66 @@
+package br.drael.hugo.core
+
+import android.app.Activity
+import android.content.Context
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import java.util.Locale
+
+/**
+ * Voz v0.1: STT via SpeechRecognizer do Android (pt-BR) como ponte de uso imediato;
+ * TTS do sistema em pt_BR. whisper.cpp/Piper assumem na Etapa 2 (P-03) mantendo esta fachada.
+ */
+class VoiceKit(private val ctx: Context) {
+    private var tts: TextToSpeech? = null
+    private var recognizer: SpeechRecognizer? = null
+    var falaAtiva: Boolean = true
+        private set
+
+    init {
+        tts = TextToSpeech(ctx) { status ->
+            if (status == TextToSpeech.SUCCESS) tts?.language = Locale("pt", "BR")
+        }
+    }
+
+    fun iniciarTranscricao(activity: Activity, onTexto: (String) -> Unit) {
+        pararTranscricao()
+        val sr = SpeechRecognizer.createSpeechRecognizer(activity)
+        recognizer = sr
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(res: Bundle) {
+                res.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onTexto)
+                pararTranscricao()
+            }
+            override fun onError(error: Int) = pararTranscricao()
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(p: Bundle?) {
+                p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onTexto)
+            }
+        })
+        val intent = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.LANGUAGE, "pt-BR")
+        }
+        sr.startListening(intent)
+    }
+
+    fun pararTranscricao() {
+        try { recognizer?.stopListening() } catch (e: Exception) {}
+        recognizer = null
+    }
+
+    fun falar(texto: String) {
+        if (!falaAtiva || texto.isBlank()) return
+        tts?.stop()
+        tts?.speak(texto.take(1200), TextToSpeech.QUEUE_FLUSH, null, "hugo-${System.currentTimeMillis()}")
+    }
+
+    fun alternarFala() { falaAtiva = !falaAtiva; if (!falaAtiva) tts?.stop() }
+}

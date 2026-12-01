@@ -1,0 +1,6 @@
+use_default_settings: true
+search:
+  formats: [html, json]
+server:
+  secret_key: "trocar-na-implantacao"
+  limiter: false

@@ -1,0 +1,43 @@
+# HUGO AI — servidor complementar. Nada contratado: este compose roda onde o dono autorizar (P-05).
+# Imagens marcadas com :pending devem ter a tag oficial confirmada no momento da implantação.
+services:
+  api:
+    build: ./api
+    ports: ["8080:8080"]
+    environment:
+      - HUGO_TOKEN=${HUGO_TOKEN:-}
+      - HUGO_DB=/data/jobs.db
+    volumes: ["hugo_data:/data"]
+    restart: unless-stopped
+
+  searxng:
+    image: searxng/searxng:latest
+    volumes: ["./searxng/settings.yml:/etc/searxng/settings.yml"]
+    restart: unless-stopped
+
+  comfyui:
+    # Orquestrador de imagem profissional (GPL isolado por processo). Modelos em ./modelos.
+    image: comfyui:pending
+    ports: ["8188:8188"]
+    volumes: ["./modelos:/data"]
+    restart: unless-stopped
+
+  openhands:
+    # Agente de programação (Agent Server REST+WS).
+    image: openhands-server:pending
+    ports: ["3000:3000"]
+    volumes: ["./workspaces:/workspaces"]
+    restart: unless-stopped
+
+  browser:
+    build: ./browser
+    restart: unless-stopped
+
+  media:
+    # FFmpeg para render final, narração, legendas e exportação.
+    image: ffmpeg:latest
+    command: sh -c "sleep infinity"
+    volumes: ["hugo_data:/data"]
+
+volumes:
+  hugo_data: {}

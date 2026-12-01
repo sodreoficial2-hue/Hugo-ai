@@ -1,0 +1,480 @@
+[
+ {
+  "repo": "google-ai-edge/gallery",
+  "stars": 25526,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "Kotlin",
+  "archived": false,
+  "desc": "A gallery that showcases on-device ML/GenAI use cases and allows people to try and use models locall",
+  "open_issues": 496
+ },
+ {
+  "repo": "shippopotamuslabs/enclave",
+  "stars": 0,
+  "license": "0BSD",
+  "pushed_at": "2026-11-01",
+  "lang": "Kotlin",
+  "archived": false,
+  "desc": "On-device and BYOK AI for Android: chat, dictation, document creation, memories, image & video gener",
+  "open_issues": 0
+ },
+ {
+  "repo": "Tiggy-Chan/omni-pocket",
+  "stars": 36,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-29",
+  "lang": "Kotlin",
+  "archived": false,
+  "desc": "Omni Pocket：Android 手机端离线全能多模态 AI 工作台，断网也能本地运行对话、决策、生图、作曲与视频生成（MNN / llama.cpp / stable-diffusion.cp",
+  "open_issues": 0
+ },
+ {
+  "repo": "Aatricks/llmedge",
+  "stars": 74,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-08-11",
+  "lang": "Kotlin",
+  "archived": false,
+  "desc": "Android native AI inference library, bringing text, image, video, STT, TTS inference",
+  "open_issues": 1
+ },
+ {
+  "repo": "a-ghorbani/pocketpal-ai",
+  "stars": 9930,
+  "license": "MIT",
+  "pushed_at": "2026-11-30",
+  "lang": "TypeScript",
+  "archived": false,
+  "desc": "An app that brings language models directly to your phone.",
+  "open_issues": 138
+ },
+ {
+  "repo": "alibaba/MNN",
+  "stars": 16666,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "C++",
+  "archived": false,
+  "desc": "MNN: A blazing-fast, lightweight inference engine battle-tested by Alibaba, powering high-performanc",
+  "open_issues": 123
+ },
+ {
+  "repo": "ggml-org/llama.cpp",
+  "stars": 136764,
+  "license": "MIT",
+  "pushed_at": "2026-11-30",
+  "lang": "C++",
+  "archived": false,
+  "desc": "LLM inference in C/C++",
+  "open_issues": 2736
+ },
+ {
+  "repo": "mlc-ai/mlc-llm",
+  "stars": 23446,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-21",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Universal LLM Deployment Engine with ML Compilation",
+  "open_issues": 369
+ },
+ {
+  "repo": "google-ai-edge/LiteRT-LM",
+  "stars": 6970,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "C++",
+  "archived": false,
+  "desc": "LiteRT-LM is Google's production-ready, high-performance, open-source inference framework for deploy",
+  "open_issues": 822
+ },
+ {
+  "repo": "microsoft/onnxruntime",
+  "error": "HTTP Error 404: Not Found"
+ },
+ {
+  "repo": "pytorch/executorch",
+  "stars": 5202,
+  "license": "NOASSERTION",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "On-device AI across mobile, embedded and edge for PyTorch",
+  "open_issues": 1504
+ },
+ {
+  "repo": "OpenHands/OpenHands",
+  "stars": 94623,
+  "license": "MIT",
+  "pushed_at": "2026-11-30",
+  "lang": "TypeScript",
+  "archived": false,
+  "desc": "🙌 OpenHands: AI-Driven Development",
+  "open_issues": 1239
+ },
+ {
+  "repo": "OpenHands/software-agent-sdk",
+  "stars": 1438,
+  "license": "MIT",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "A clean, modular SDK for building AI agents with OpenHands V1.",
+  "open_issues": 860
+ },
+ {
+  "repo": "OpenHands/openhands-mobile",
+  "stars": 3,
+  "license": "MIT",
+  "pushed_at": "2026-09-17",
+  "lang": "TypeScript",
+  "archived": false,
+  "desc": "Phone and tablet client for OpenHands (planning)",
+  "open_issues": 0
+ },
+ {
+  "repo": "anomalyco/opencode",
+  "stars": 230219,
+  "license": "MIT",
+  "pushed_at": "2026-11-30",
+  "lang": "TypeScript",
+  "archived": false,
+  "desc": "The open source coding agent.",
+  "open_issues": 4195
+ },
+ {
+  "repo": "Aider-AI/aider",
+  "stars": 50323,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-05-22",
+  "lang": "Python",
+  "archived": false,
+  "desc": "aider is AI pair programming in your terminal",
+  "open_issues": 2003
+ },
+ {
+  "repo": "termux/termux-app",
+  "stars": 66055,
+  "license": "NOASSERTION",
+  "pushed_at": "2026-11-05",
+  "lang": "Java",
+  "archived": false,
+  "desc": "Termux - a terminal emulator application for Android OS extendible by variety of packages.",
+  "open_issues": 665
+ },
+ {
+  "repo": "browser-use/browser-use",
+  "stars": 122409,
+  "license": "MIT",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Browser Use: open source browser agent infrastructure",
+  "open_issues": 599
+ },
+ {
+  "repo": "microsoft/playwright",
+  "stars": 101415,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "TypeScript",
+  "archived": false,
+  "desc": "Playwright is a framework for Web Testing and Automation. It allows testing Chromium, Firefox and We",
+  "open_issues": 87
+ },
+ {
+  "repo": "TencentQQGYLab/AppAgent",
+  "stars": 6926,
+  "license": "MIT",
+  "pushed_at": "2025-03-19",
+  "lang": "Python",
+  "archived": false,
+  "desc": "AppAgent: Multimodal Agents as Smartphone Users, an LLM-based multimodal agent framework designed to",
+  "open_issues": 103
+ },
+ {
+  "repo": "openatx/uiautomator2",
+  "stars": 8553,
+  "license": "MIT",
+  "pushed_at": "2026-11-30",
+  "lang": "Java",
+  "archived": false,
+  "desc": "Android Uiautomator2 Python Wrapper",
+  "open_issues": 188
+ },
+ {
+  "repo": "appium/appium",
+  "stars": 22279,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "TypeScript",
+  "archived": false,
+  "desc": "Cross-platform automation framework for all kinds of apps, built on top of the W3C WebDriver protoco",
+  "open_issues": 43
+ },
+ {
+  "repo": "cbarkinozer/pocket-agents-lab",
+  "stars": 0,
+  "license": null,
+  "pushed_at": "2026-11-20",
+  "lang": "Python",
+  "archived": false,
+  "desc": "A playground for pushing local AI agents as far as possible on edge/mobile and local devices.",
+  "open_issues": 0
+ },
+ {
+  "repo": "ggml-org/whisper.cpp",
+  "stars": 55705,
+  "license": "MIT",
+  "pushed_at": "2026-11-30",
+  "lang": "C++",
+  "archived": false,
+  "desc": "Port of OpenAI's Whisper model in C/C++",
+  "open_issues": 372
+ },
+ {
+  "repo": "k2-fsa/sherpa-onnx",
+  "stars": 16338,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "C++",
+  "archived": false,
+  "desc": "Speech-to-text, text-to-speech, speaker diarization, speech enhancement, source separation, and VAD ",
+  "open_issues": 693
+ },
+ {
+  "repo": "Comfy-Org/ComfyUI",
+  "stars": 149364,
+  "license": "GPL-3.0",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "The most powerful and modular diffusion model GUI, api and backend with a graph/nodes interface. The",
+  "open_issues": 5681
+ },
+ {
+  "repo": "huggingface/diffusers",
+  "stars": 34992,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "🤗 Diffusers: State-of-the-art diffusion models for image, video, and audio generation in PyTorch.",
+  "open_issues": 1648
+ },
+ {
+  "repo": "ggml-org/stable-diffusion.cpp",
+  "error": "HTTP Error 404: Not Found"
+ },
+ {
+  "repo": "black-forest-labs/flux",
+  "stars": 26091,
+  "license": "Apache-2.0",
+  "pushed_at": "2025-07-31",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Official inference repo for FLUX.1 models",
+  "open_issues": 222
+ },
+ {
+  "repo": "xinntao/Real-ESRGAN",
+  "stars": 37796,
+  "license": "BSD-3-Clause",
+  "pushed_at": "2024-08-06",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Real-ESRGAN aims at developing Practical Algorithms for General Image/Video Restoration.",
+  "open_issues": 650
+ },
+ {
+  "repo": "Wan-Video/Wan2.1",
+  "stars": 17531,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-03-05",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Wan: Open and Advanced Large-Scale Video Generative Models",
+  "open_issues": 394
+ },
+ {
+  "repo": "Wan-Video/Wan2.2",
+  "stars": 19053,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-09-21",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Wan: Open and Advanced Large-Scale Video Generative Models",
+  "open_issues": 357
+ },
+ {
+  "repo": "Lightricks/LTX-Video",
+  "stars": 11547,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-02",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Official repository for LTX-Video",
+  "open_issues": 110
+ },
+ {
+  "repo": "Tencent-Hunyuan/HunyuanVideo",
+  "stars": 12850,
+  "license": "NOASSERTION",
+  "pushed_at": "2026-10-08",
+  "lang": "Python",
+  "archived": false,
+  "desc": "HunyuanVideo: A Systematic Framework For Large Video Generation Model",
+  "open_issues": 188
+ },
+ {
+  "repo": "FFmpeg/FFmpeg",
+  "stars": 68531,
+  "license": "NOASSERTION",
+  "pushed_at": "2026-11-30",
+  "lang": "C",
+  "archived": false,
+  "desc": "Mirror of https://git.ffmpeg.org/ffmpeg.git",
+  "open_issues": 3
+ },
+ {
+  "repo": "asg017/sqlite-vec",
+  "stars": 8290,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-05-18",
+  "lang": "C",
+  "archived": false,
+  "desc": "A vector search SQLite extension that runs anywhere!",
+  "open_issues": 252
+ },
+ {
+  "repo": "qdrant/qdrant",
+  "stars": 35799,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "Rust",
+  "archived": false,
+  "desc": "Qdrant - High-performance, massive-scale Vector Database and Vector Search Engine for the next gener",
+  "open_issues": 880
+ },
+ {
+  "repo": "mem0ai/mem0",
+  "stars": 69730,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-27",
+  "lang": "Python",
+  "archived": false,
+  "desc": "The Memory Layer for AI Agents - Drop-in memory infrastructure for AI agents and apps. Context that ",
+  "open_issues": 1043
+ },
+ {
+  "repo": "letta-ai/letta",
+  "stars": 25600,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-10-18",
+  "lang": null,
+  "archived": false,
+  "desc": "Platform for stateful agents: AI with advanced memory that can learn and self-improve over time.",
+  "open_issues": 1
+ },
+ {
+  "repo": "unslothai/unsloth",
+  "stars": 80551,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Local UI to run and train LLMs and diffusion models. Supports GGUF, MLX, Qwen3.8, DeepSeek-V4.1, Min",
+  "open_issues": 586
+ },
+ {
+  "repo": "huggingface/peft",
+  "stars": 21934,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-27",
+  "lang": "Python",
+  "archived": false,
+  "desc": "🤗 PEFT: State-of-the-art Parameter-Efficient Fine-Tuning.",
+  "open_issues": 130
+ },
+ {
+  "repo": "QwenLM/Qwen3",
+  "stars": 27782,
+  "license": null,
+  "pushed_at": "2026-01-09",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Qwen3 is the large language model series developed by Qwen team, Alibaba Cloud.",
+  "open_issues": 75
+ },
+ {
+  "repo": "searxng/searxng",
+  "stars": 40045,
+  "license": "AGPL-3.0",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "SearXNG is a free internet metasearch engine which aggregates results from various search services a",
+  "open_issues": 213
+ },
+ {
+  "repo": "unclecode/crawl4ai",
+  "stars": 88182,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Official Crawl4AI Cloud: a hosted web scraping, extraction, and search API for AI agents. Free API k",
+  "open_issues": 370
+ },
+ {
+  "repo": "librosa/librosa",
+  "stars": 9283,
+  "license": "ISC",
+  "pushed_at": "2026-11-30",
+  "lang": "Python",
+  "archived": false,
+  "desc": "Python library for audio and music analysis",
+  "open_issues": 42
+ },
+ {
+  "repo": "MTG/essentia",
+  "stars": 3826,
+  "license": "AGPL-3.0",
+  "pushed_at": "2026-11-18",
+  "lang": "C++",
+  "archived": false,
+  "desc": "C++ library for audio and music analysis, description and synthesis, including Python bindings",
+  "open_issues": 449
+ },
+ {
+  "repo": "facebookresearch/demucs",
+  "stars": 10432,
+  "license": "MIT",
+  "pushed_at": "2024-04-24",
+  "lang": "Python",
+  "archived": true,
+  "desc": "Code for the paper Hybrid Spectrogram and Waveform Source Separation",
+  "open_issues": 275
+ },
+ {
+  "repo": "spotify/basic-pitch",
+  "stars": 6145,
+  "license": "Apache-2.0",
+  "pushed_at": "2025-11-13",
+  "lang": "Python",
+  "archived": false,
+  "desc": "A lightweight yet powerful audio-to-MIDI converter with pitch bend detection",
+  "open_issues": 68
+ },
+ {
+  "repo": "QwenLM/Qwen3-VL",
+  "stars": 20274,
+  "license": "Apache-2.0",
+  "pushed_at": "2026-01-30",
+  "lang": "Jupyter Notebook",
+  "archived": false,
+  "desc": "Qwen3-VL is the multimodal large language model series developed by Qwen team, Alibaba Cloud.",
+  "open_issues": 444
+ }
+]
