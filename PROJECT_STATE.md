@@ -1,5 +1,9 @@
 # Estado do projeto — resumo para retomada
 
+## v0.1.1 disponível para instalação
+
+Release privada `v0.1.1`, compilada de `dfa0394d8c5c`. APK de teste assinado, API mínima 30, alvo 35, ARM64. Teste no GT3 pendente. Motor nativo desativado.
+
 ## 2026-12-01 (tarde) — token 'drael 2' e status exato do Actions
 
 - Token drael 2: Contents R/W OK (push funciona), Workflows OK (ci.yml aceito), Releases LEITURA OK (/releases -> 200, vazio).
