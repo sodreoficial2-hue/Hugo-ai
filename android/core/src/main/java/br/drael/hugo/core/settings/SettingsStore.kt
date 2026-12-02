@@ -48,6 +48,11 @@ class SettingsStore(private val ctx: Context) {
         get() = prefs.getString("modo", "automatico").orEmpty()
         set(v) { prefs.edit().putString("modo", v).apply() }
 
+    /** Rede de provedores (JSON). Cada item: id, nome, url, modelo, chave, ativo, prioridade. */
+    var provedoresJson: String
+        get() = prefs.getString("prov_list", "").orEmpty()
+        set(v) { prefs.edit().putString("prov_list", v).apply() }
+
     // ---- Acessibilidade ----
     var temaEscuro: Boolean
         get() = prefs.getBoolean("tema_escuro", true)

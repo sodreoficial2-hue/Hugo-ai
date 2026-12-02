@@ -50,8 +50,8 @@ class ChatFlow(private val core: HugoCore) {
                     return@launch
                 }
 
-                // 2) Provedor remoto autorizado (configurado pelo usuário).
-                if (core.settings.modoProcessamento != "local" && core.remote.configurado()) {
+                // 2) Rede de provedores remotos autorizados (failover automático).
+                if (core.settings.modoProcessamento != "local" && core.providers.configurados().isNotEmpty()) {
                     val historico = _mensagens.value.takeLast(10).mapNotNull { m ->
                         val role = when (m.autor) {
                             "usuario" -> "user"
@@ -59,9 +59,9 @@ class ChatFlow(private val core: HugoCore) {
                         }
                         role to m.texto
                     }
-                    val r = core.remote.completar(texto, contexto, historico)
+                    val r = core.providers.completar(texto, contexto, historico)
                     responder(r.texto)
-                    core.memory.auditoria.gravar("chat", "remoto: ${r.modelo}")
+                    core.memory.auditoria.gravar("chat", "remoto: ${r.provedor} · ${r.modelo}")
                     return@launch
                 }
 

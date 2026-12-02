@@ -3,6 +3,7 @@ package br.drael.hugo.core
 import android.content.Context
 import br.drael.hugo.core.coding.CodingService
 import br.drael.hugo.core.engine.EngineRegistry
+import br.drael.hugo.core.engine.ProviderRegistry
 import br.drael.hugo.core.engine.RemoteProvider
 import br.drael.hugo.core.github.GitHubClient
 import br.drael.hugo.core.job.JobStore
@@ -32,6 +33,7 @@ class HugoCore private constructor(private val ctx: Context) {
     val router = Router(probe)
     val settings by lazy { SettingsStore(ctx) }
     val remote by lazy { RemoteProvider(settings) }
+    val providers by lazy { ProviderRegistry(settings) }
     val voice = VoiceKit(ctx)
     val github by lazy { GitHubClient(ctx) }
     val coding = CodingService(this)
