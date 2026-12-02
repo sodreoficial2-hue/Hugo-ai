@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.6] — publicada e validada (2026-12-02 Calendário)
+### Feito
+- Motor offline llama.cpp **efetivamente embutido no APK** (JNI + CMake + NDK 27.2, arm64-v8a):
+  `libhugo_native.so` + `libllama.so` + `libggml*.so` (~4 MB a mais que a v0.1.5).
+- Corrigida a API JNI de inferência: tokenização real (`llama_tokenize`), sampler chain
+  (`llama_sampler_chain`), detecção de EOS, streaming de token por token e **cancelamento atômico**.
+- `LlamaEngine.cancelar()` + `ChatFlow.parar()`: botão Parar interrompe geração local em andamento.
+- Build CPU-first (estável); Vulkan desativado no llama.cpp nesta versão (na telemetria continua).
+- Versão centralizada em uma única fonte (`hugoVersionCode`/`hugoVersionName` no app).
+### Validação
+- CI #36 PASS: build nativo OK, assinatura OK, teste de atualização sobre a v0.1.5 + abertura +
+  navegação no Android 16; job `native` confirmou as libs nativas dentro do APK.
+### Pendente
+- Comprovação de inferência real sem internet no Realme GT3 (requisito para a v0.2).
+- Teste físico no Realme GT3.
+
 ## [0.1.5] — publicada e validada (2026-12-02)
 ### Feito
 - Rede de provedores de IA gratuitos (Motor 2): ProviderRegistry com catálogo de 9 provedores

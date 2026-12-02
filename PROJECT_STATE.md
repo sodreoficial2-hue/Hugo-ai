@@ -1,6 +1,21 @@
 # Estado do projeto — resumo para retomada
 
-## v0.1.5 — PUBLICADA e VALIDADA (2026-12-02)
+## v0.1.6 — PUBLICADA e VALIDADA (2026-12-02)
+
+- **Motor offline (Prioridade 1) embutido no APK:** llama.cpp compilado via NDK/CMake/JNI,
+  arm64-v8a. Libs no APK: `libhugo_native.so`, `libllama.so`, `libggml*.so`. APK 63,9 MB.
+- API JNI corrigida: tokenização (`llama_tokenize`), sampler chain, EOS, streaming token a token,
+  cancelamento atômico (`nativoCancelar`). `ChatFlow.parar()` interrompe geração local.
+- Build CPU-first (estável). Vulkan ativo na telemetria (HwProbe), desativado no llama.cpp nesta versão.
+- Versão centralizada: `hugoVersionCode`/`hugoVersionName` em `android/app/build.gradle.kts`.
+- CI #36 PASS: atualização sobre a v0.1.5 + abertura + navegação no Android 16; job `native` validou
+  a presença das libs nativas no APK.
+- Link APK: https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.6/Hugo-AI-v0.1.6.apk
+- SHA-256: 212b8afc90564a53f87ec88fa4cda4324991d73d0ab38cb8c7f4b9bcfd6e28f0
+- **Pendente para a v0.2:** comprovação de inferência real sem internet no Realme GT3
+  (carregar GGUF, gerar resposta offline, streaming, cancelar). Teste físico no GT3 ainda não realizado.
+- Próxima ação: instalar v0.1.6 no GT3 → Configurações → baixar um modelo local (1–2 B, Q4) →
+  desligar internet → conversar no Chat e confirmar resposta gerada localmente.
 
 - Interface reorganizada (etapa 1): modo Chat no padrão ChatGPT, navegação por gaveta acessível,
   temas claro/escuro + alto contraste, escala de texto e tamanho dos elementos ajustáveis.

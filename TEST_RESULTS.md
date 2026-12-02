@@ -1,5 +1,14 @@
 # Resultados de testes
 
+## Validação da Release v0.1.6 — PASS (CI #36)
+
+[E] Build Android OK (arm64-v8a, debug) **com motor nativo llama.cpp** (NDK 27.2 + CMake 3.22.1).
+[E] Assinatura apksigner OK; badging versionName=0.1.6 OK; minSdk 30 / targetSdk 35.
+[E] Job `native`: libhugo_native.so, libllama.so, libggml*.so presentes em lib/arm64-v8a do APK.
+[E] Teste de fumaça Android 16 (API 36): base v0.1.5 → atualização para v0.1.6 → abertura → navegação. PASS.
+[G] Inferência real offline no Realme GT3 ainda NÃO comprovada (pendente de teste físico).
+[G] SHA-256 do APK: 212b8afc90564a53f87ec88fa4cda4324991d73d0ab38cb8c7f4b9bcfd6e28f0
+
 ## Validação da Release v0.1.5 — PASS (CI #33)
 
 [E] Build Android OK (arm64-v8a, debug); assinatura apksigner OK; badging versionName=0.1.5 OK.
