@@ -127,7 +127,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.5.apk
           unzip -tq Hugo-AI-v0.1.5.apk
           "$tools/aapt" dump badging Hugo-AI-v0.1.5.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.4'" "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.5'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
