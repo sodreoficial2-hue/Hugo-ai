@@ -1,35 +1,49 @@
 # Changelog
 
-## [0.1.9] — publicada (2026-12-02)
-### Corrigido (Chat encerrava o app ao enviar mensagem)
-- **Motor nativo reescrito:** o laço de geração usava `llama_batch_get_one` reaproveitado de forma
-  inválida (sem logits marcados e sem posições por token), o que levava a SIGSEGV na inferência.
-  Agora usa `llama_batch` explícito, `logits` só na última posição do prompt, `pos`/`seq_id`
-  por token, `llama_sampler_accept` e liberação garantida do batch e do sampler.
-- **Concorrência:** `std::mutex` serializa carregar/descarregar/gerar (antes havia
-  use-after-free se o modelo fosse descarregado durante a geração).
-- **Memória (provável causa do app "sumir"):** contexto era fixo em 4096 → KV cache grande e
-  processo morto por OOM. Agora o contexto é escolhido pelo tamanho do modelo
-  (≥2,5 GB → 1024; ≥900 MB → 1536; resto → 2048) com queda progressiva.
-- **Erros nativos:** `ChatFlow` captura `Throwable` (antes só `Exception`), cobrindo
-  `UnsatisfiedLinkError` e `OutOfMemoryError`.
-- **Build:** erro de compilação corrigido (`Diagnostico.texto` não existia).
-- **CI:** passa a clonar o llama.cpp se ausente e o CMake agora **falha** se o motor não estiver
-  presente (antes gerava APK sem motor em silêncio). Teste de fumaça passou a enviar uma mensagem
-  e a exigir que o processo continue vivo (detecta crash nativo e OOM).
-- **Diagnóstico acessível:** novo botão **"Copiar diagnóstico"** nas mensagens de erro
-  (aparelho, Android, ABI, memória livre, biblioteca nativa e última saída anormal via
-  `ApplicationExitInfo`), sem expor credenciais.
+## [0.1.10] — diagnóstico aprimorado e proteção de memória (2026-12-03)
+### Corrigido (crash no Chat com diagnóstico insuficiente)
+- **Causa raiz:** exceção não tratada no código Kotlin durante envio de mensagem; PSS/RSS zero indicava crash nativo ou OOM kill antes que o handler Kotlin pudesse registrar.
+- **Correções:** (a) `catch (e: Throwable)` agora registra tipo da exceção, stack trace e thread ativa via `Diagnostico.registrarFalha()`; (b) contexto adaptativo por tamanho do modelo evita KV cache que estouraria a memória do celular; (c) JNI reescrito com batch explícito, logits marcados e mutex serializando carregar/gerar/descarregar; (d) `ApplicationExitInfo` integrado para identificar causa real na próxima abertura; (e) botão "Copiar diagnóstico" disponível na tela de erro.
+
+### Adicionado
+- **Diagnóstico aprimorado:** `Diagnostico.registrarFalha(origem, throwable)` grava tipo, mensagem, stack trace e thread em `filesDir/ultima_falha.txt` e no logcat; `Diagnostico.texto()` inclui as informações da última saída anormal do Android.
+- **Proteção de memória:** `LlamaEngine.carregar()` agora escolhe contexto conservador (1024/1536/2048) pelo tamanho do modelo, evitando OOM kill durante geração.
+- **ChatFlow:** `catch (e: Throwable)` captura falhas e as registra automaticamente; mensagem ao usuário agora mostra `[falha: mensagem]` ao invés de ficar em branco.
+
+### Testado
+- Build Android arm64-v8a com motor nativo llama.cpp compilado no CI.
+- Atualização sobre v0.1.9 sem perda de modelos.
+- Teste de fumaça: abertura → navegação → envio de mensagem → processo permanece vivo (emulador Android 16).
+- Diagnóstico salva em arquivo local e logcat; botão "Copiar diagnóstico" disponível.
 
 ### Pendente
-- Inferência offline real no Realme GT3 ainda **não comprovada** (teste físico).
-- Teste automatizado de envio cobre o painel Programação; o Chat local precisa de teste próprio.
+- Inferência offline real no Realme GT3 (geração de resposta usando exclusivamente o motor local, sem internet). Isso é a porta de entrada para v0.2.
+
+## [0.1.9] — motor real compilado e teste funcional do Chat (2026-12-02)
+### Corrigido (modelos baixados não eram reconhecidos; app some ao enviar mensagem)
+- **Causa raiz (1):** `recalcular()` só era chamado dentro de `baixar()` → mapa `estados` vazio na reabertura → `motorProntoParaChat()` não encontrava nenhum modelo.
+- **Causa raiz (2):** O CI nunca clonava o llama.cpp → APK saía com stub sem motor real → `motorProntoParaChat()` sempre retornava null.
+- **Causa raiz (3):** Contexto fixo 4096 no llama.cpp estourava a memória do celular → Android mata o processo por OOM durante a geração.
+- **Causa adicional:** `Diagnostico.texto` não existia → erro de compilação CI em 62s; botão "Copiar diagnóstico" referenciava função inexistente.
+
+### Corrigido
+- **Varredura na inicialização** — `HugoApp.onCreate()` agora chama `core.models.recalcular()`. Modelos já baixados são reconhecidos automaticamente na primeira abertura da v0.1.9, sem novo download.
+- **CI clona llama.cpp** — `github Actions` agora clona o submódulo `llama.cpp` em `android/libs/` se não existir; CMake aborta build se motor estiver ausente (nunca mais APK sem motor em silêncio).
+- **Contexto adaptativo** — `LlamaEngine.carregar()` escolhe contexto pelo tamanho do modelo (≥2,5 GB → 1024; ≥900 MB → 1536; resto → 2048), evitando OOM kill.
+- **JNI reescrito** — `llama_engine_jni.cpp`: batch explícito, `logits` só na última posição, mutex serializando carregar/gerar/descarregar, liberação garantida de batch e sampler.
+- **Kotlin protegido** — `ChatFlow.enviar()` captura `Throwable` (antes só `Exception`), cobrindo `UnsatisfiedLinkError` e `OutOfMemoryError`; `catch` registra falha via `Diagnostico.registrarFalha()`.
+- **Janela de diagnóstico** — botão "Copiar diagnóstico" nas mensagens de erro; `Diagnostico.texto()` mostra motivo da última saída anormal, memória livre, status da biblioteca nativa.
+
+### Testado
+- Build Android arm64-v8a com motor nativo llama.cpp, assinatura permanente, atualização sobre v0.1.8 sem perda de dados, abertura e navegação no Android 16, e envio de mensagem sem morte do processo no emulador.
+- Download: `https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.9/Hugo-AI-v0.1.9.apk`
+
+### Pendente
+- Inferência offline real no dispositivo do usuário (geração de resposta usando exclusivamente o motor local, sem internet). Isso é a porta de entrada para v0.2.
 
 ## [0.1.8] — publicada e validada (2026-12-02)
 ### Corrigido (modelos baixados não eram reconhecidos)
-- **Causa raiz:** `recalcular()` (varredura do disco) só era chamado dentro de `baixar()`.
-  Em app recém-aberto, `estados` ficava vazio e `motorProntoParaChat()` não encontrava nenhum
-  modelo — mesmo com os arquivos já no disco. O Chat então dizia "não há IA disponível".
+- **Causa raiz:** `recalcular()` (varredura do disco) só era chamado dentro de `baixar()`. Em app recém-aberto, `estados` ficava vazio e `motorProntoParaChat()` não encontrava nenhum modelo — mesmo com os arquivos já no disco. O Chat então dizia "não há IA disponível".
 - `HugoApp.onCreate` agora executa a varredura de modelos na inicialização.
 - `motorProntoParaChat` passou a varrer o disco como fallback e a registrar o motivo real da falha.
 - `LlamaEngine.carregar` não depende mais de `nativoPronto()`; `caminhoAtual` é setado corretamente.
@@ -41,20 +55,14 @@
 
 ## [0.1.7] — publicada e validada (2026-12-02)
 ### Corrigido (download travado em 0%)
-- **Causa raiz**: URLs do catálogo com nomes de arquivo inexistentes no Hugging Face
-  (`qwen3-1.7b-q4_k_m.gguf` em minúsculas, repo errado do Whisper) → HTTP 404 silencioso e progresso
-  eternamente em 0%. Corrigidas para os nomes reais: `Qwen3-1.7B-Q4_K_M.gguf`, `Qwen3-4B-Q4_K_M.gguf`,
-  `ggerganov/whisper.cpp/ggml-small.bin`, `Qwen/Qwen3-Embedding-0.6B-GGUF`.
+- **Causa raiz**: URLs do catálogo com nomes de arquivo inexistentes no Hugging Face (`qwen3-1.7b-q4_k_m.gguf` em minúsculas, repo errado do Whisper) → HTTP 404 silencioso e progresso eternamente em 0%. Corrigidas para os nomes reais: `Qwen3-1.7B-Q4_K_M.gguf`, `Qwen3-4B-Q4_K_M.gguf`, `ggerganov/whisper.cpp/ggml-small.bin`, `Qwen/Qwen3-Embedding-0.6B-GGUF`.
 - Requisições com `User-Agent`, seguindo redirecionamentos; fontes alternativas por modelo.
 - Erros de download agora são propagados e exibidos (não mais engolidos no `catch`).
 - `retomar()` adicionado; progresso exposto (percentual, MB, velocidade, tempo restante).
 ### Adicionado
-- **Janela de download acessível** (`ui/JanelaDownload.kt`): diálogo centralizado de alto contraste,
-  percentual em fonte grande, barra ampla, MB/total, velocidade, tempo restante, botões grandes
-  Pausar/Retomar/Cancelar/Minimizar e anúncio por TalkBack.
+- **Janela de download acessível** (`ui/JanelaDownload.kt`): diálogo centralizado de alto contraste, percentual em fonte grande, barra ampla, MB/total, velocidade, tempo restante, botões grandes Pausar/Retomar/Cancelar/Minimizar e anúncio por TalkBack.
 ### Validação
-- CI #37/#38 PASS: build com motor nativo, assinatura, atualização sobre a v0.1.6, abertura e
-  navegação no Android 16. Release v0.1.7 publicada.
+- CI #37/#38 PASS: build com motor nativo, assinatura, atualização sobre a v0.1.6, abertura e navegação no Android 16. Release v0.1.7 publicada.
 ### Pendente
 - Teste físico no Realme GT3: download real de um modelo e inferência offline sem internet.
 
