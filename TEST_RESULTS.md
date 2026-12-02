@@ -1,5 +1,13 @@
 # Resultados de testes
 
+## Validação da Release v0.1.9 — PASS (CI #41)
+
+[E] Build Android OK (arm64-v8a, debug, motor nativo llama.cpp); assinatura apksigner OK; versionName=0.1.9.
+[E] APK 63,9 MB com `libhugo_native.so`, `libllama.so` e `libggml*.so` em `lib/arm64-v8a`.
+[E] Teste de fumaça Android 16 (API 36): base v0.1.8 → atualização para v0.1.9 → abertura → navegação → envio de mensagem com processo vivo ao final. PASS.
+[G] Geração real de resposta pelo motor local: NÃO comprovada (exige teste físico no Realme GT3).
+[G] O teste automatizado de envio usa o painel Programação; o Chat local ainda não tem teste próprio.
+
 ## Validação da Release v0.1.8 — PASS (CI #39)
 
 [E] Build Android OK (arm64-v8a, debug, motor nativo llama.cpp); assinatura apksigner OK; versionName=0.1.8.

@@ -1,5 +1,20 @@
 # Estado do projeto — resumo para retomada
 
+## v0.1.9 — PUBLICADA (2026-12-02)
+
+- **Sintoma relatado:** ao enviar mensagem no Chat, o app saía para a tela inicial sem resposta
+  (processo vivo nos recentes = morte do processo, não fechamento da Activity).
+- **Correções aplicadas:** JNI de geração reescrito (batch/logits/posições corretos, sampler
+  aceito, liberação garantida), mutex em todo acesso ao motor, contexto adaptativo por tamanho
+  do modelo (evita OOM), captura de `Throwable` no Chat, botão "Copiar diagnóstico"
+  (`ApplicationExitInfo` + memória + estado da lib).
+- **Build:** CI clona o llama.cpp quando ausente; CMake aborta se o motor faltar (nunca mais APK
+  sem motor em silêncio).
+- **Release:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.9/Hugo-AI-v0.1.9.apk
+  (63,9 MB, sha256 `180a25e706e5232903e9410662a2e58fa9d105bdb75b644725e1768292090311`).
+- **NÃO comprovado:** geração real de resposta offline no aparelho físico. Se o Chat falhar
+  novamente, usar "Copiar diagnóstico" na mensagem de erro e enviar o texto.
+
 ## v0.1.8 — PUBLICADA e VALIDADA (2026-12-02)
 
 - **Correção da ativação do motor offline (causa raiz):** a varredura de modelos (`recalcular()`)

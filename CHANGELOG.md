@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.9] — publicada (2026-12-02)
+### Corrigido (Chat encerrava o app ao enviar mensagem)
+- **Motor nativo reescrito:** o laço de geração usava `llama_batch_get_one` reaproveitado de forma
+  inválida (sem logits marcados e sem posições por token), o que levava a SIGSEGV na inferência.
+  Agora usa `llama_batch` explícito, `logits` só na última posição do prompt, `pos`/`seq_id`
+  por token, `llama_sampler_accept` e liberação garantida do batch e do sampler.
+- **Concorrência:** `std::mutex` serializa carregar/descarregar/gerar (antes havia
+  use-after-free se o modelo fosse descarregado durante a geração).
+- **Memória (provável causa do app "sumir"):** contexto era fixo em 4096 → KV cache grande e
+  processo morto por OOM. Agora o contexto é escolhido pelo tamanho do modelo
+  (≥2,5 GB → 1024; ≥900 MB → 1536; resto → 2048) com queda progressiva.
+- **Erros nativos:** `ChatFlow` captura `Throwable` (antes só `Exception`), cobrindo
+  `UnsatisfiedLinkError` e `OutOfMemoryError`.
+- **Build:** erro de compilação corrigido (`Diagnostico.texto` não existia).
+- **CI:** passa a clonar o llama.cpp se ausente e o CMake agora **falha** se o motor não estiver
+  presente (antes gerava APK sem motor em silêncio). Teste de fumaça passou a enviar uma mensagem
+  e a exigir que o processo continue vivo (detecta crash nativo e OOM).
+- **Diagnóstico acessível:** novo botão **"Copiar diagnóstico"** nas mensagens de erro
+  (aparelho, Android, ABI, memória livre, biblioteca nativa e última saída anormal via
+  `ApplicationExitInfo`), sem expor credenciais.
+
+### Pendente
+- Inferência offline real no Realme GT3 ainda **não comprovada** (teste físico).
+- Teste automatizado de envio cobre o painel Programação; o Chat local precisa de teste próprio.
+
 ## [0.1.8] — publicada e validada (2026-12-02)
 ### Corrigido (modelos baixados não eram reconhecidos)
 - **Causa raiz:** `recalcular()` (varredura do disco) só era chamado dentro de `baixar()`.
