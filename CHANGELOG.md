@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.7] — publicada e validada (2026-12-02)
+### Corrigido (download travado em 0%)
+- **Causa raiz**: URLs do catálogo com nomes de arquivo inexistentes no Hugging Face
+  (`qwen3-1.7b-q4_k_m.gguf` em minúsculas, repo errado do Whisper) → HTTP 404 silencioso e progresso
+  eternamente em 0%. Corrigidas para os nomes reais: `Qwen3-1.7B-Q4_K_M.gguf`, `Qwen3-4B-Q4_K_M.gguf`,
+  `ggerganov/whisper.cpp/ggml-small.bin`, `Qwen/Qwen3-Embedding-0.6B-GGUF`.
+- Requisições com `User-Agent`, seguindo redirecionamentos; fontes alternativas por modelo.
+- Erros de download agora são propagados e exibidos (não mais engolidos no `catch`).
+- `retomar()` adicionado; progresso exposto (percentual, MB, velocidade, tempo restante).
+### Adicionado
+- **Janela de download acessível** (`ui/JanelaDownload.kt`): diálogo centralizado de alto contraste,
+  percentual em fonte grande, barra ampla, MB/total, velocidade, tempo restante, botões grandes
+  Pausar/Retomar/Cancelar/Minimizar e anúncio por TalkBack.
+### Validação
+- CI #37/#38 PASS: build com motor nativo, assinatura, atualização sobre a v0.1.6, abertura e
+  navegação no Android 16. Release v0.1.7 publicada.
+### Pendente
+- Teste físico no Realme GT3: download real de um modelo e inferência offline sem internet.
+
 ## [0.1.6] — publicada e validada (2026-12-02 Calendário)
 ### Feito
 - Motor offline llama.cpp **efetivamente embutido no APK** (JNI + CMake + NDK 27.2, arm64-v8a):

@@ -1,5 +1,15 @@
 # Resultados de testes
 
+## Validação da Release v0.1.7 — PASS (CI #37/#38)
+
+[E] Build Android OK (arm64-v8a, debug, motor nativo llama.cpp); assinatura apksigner OK; versionName=0.1.7.
+[E] Job `native`: libhugo_native.so + libllama.so + libggml*.so presentes em lib/arm64-v8a.
+[E] Teste de fumaça Android 16 (API 36): base v0.1.6 → atualização para v0.1.7 → abertura → navegação. PASS.
+[E] Catálogo verificado contra as páginas oficiais do Hugging Face: nomes reais confirmados para
+    Qwen3-4B, Qwen3-1.7B, Whisper Small e Qwen3-Embedding-0.6B.
+[G] Download real de modelo e inferência offline no Realme GT3: NÃO testados (pendente).
+[G] SHA-256 do APK: b2949d5fdb521acafa54d0ba0c8fb9a4f85a2841ad9b844aa96287e9f3fd7ef7
+
 ## Validação da Release v0.1.6 — PASS (CI #36)
 
 [E] Build Android OK (arm64-v8a, debug) **com motor nativo llama.cpp** (NDK 27.2 + CMake 3.22.1).

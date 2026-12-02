@@ -1,5 +1,18 @@
 # Estado do projeto — resumo para retomada
 
+## v0.1.7 — PUBLICADA e VALIDADA (2026-12-02)
+
+- **Download de modelos corrigido**: URLs do catálogo davam 404 (nomes de arquivo errados no
+  Hugging Face). Nomes reais confirmados e aplicados; progresso, erro, retomada e fontes
+  alternativas implementados.
+- **Janela de download acessível** (`ui/JanelaDownload.kt`): alto contraste, percentual grande,
+  MB/total/velocidade/tempo restante, Pausar/Retomar/Cancelar/Minimizar, anúncio por TalkBack.
+- Motor offline llama.cpp embutido no APK (v0.1.6) e validado pelo job `native`.
+- Rede de provedores gratuitos com failover (v0.1.5).
+- Link APK: https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.7/Hugo-AI-v0.1.7.apk
+- **Próximo passo**: teste físico — baixar um modelo local e gerar resposta com a internet desligada.
+  Com essa evidência, liberar a v0.2.
+
 ## v0.1.6 — PUBLICADA e VALIDADA (2026-12-02)
 
 - **Motor offline (Prioridade 1) embutido no APK:** llama.cpp compilado via NDK/CMake/JNI,
