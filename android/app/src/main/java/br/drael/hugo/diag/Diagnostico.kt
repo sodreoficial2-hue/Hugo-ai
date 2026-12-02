@@ -52,6 +52,33 @@ object Diagnostico {
         return if (f.exists()) f.readText() else ""
     }
 
+    /** Diagnóstico completo, pronto para copiar e enviar ao desenvolvedor. */
+    fun texto(ctx: Context): String = buildString {
+        appendLine("=== Diagnóstico Hugo AI ===")
+        appendLine("Aparelho: ${Build.MANUFACTURER} ${Build.MODEL}")
+        appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
+        appendLine("Memória livre: ${memoriaLivreMb(ctx)} MB")
+        val lib = runCatching { br.drael.hugo.core.engine.LlamaEngine.libPronta() }.getOrDefault(false)
+        appendLine("Biblioteca nativa: ${if (lib) "carregada" else "NÃO carregada"}")
+        val ult = ultimaSaida(ctx)
+        if (ult.isNotBlank()) {
+            appendLine()
+            append(ult)
+        } else {
+            appendLine("Nenhuma falha registrada desde a última abertura.")
+        }
+    }
+
+    private fun memoriaLivreMb(ctx: Context): Long = try {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        mi.availMem / (1024 * 1024)
+    } catch (e: Throwable) {
+        -1L
+    }
+
     fun limpar(ctx: Context) {
         File(ctx.filesDir, ARQ).delete()
     }

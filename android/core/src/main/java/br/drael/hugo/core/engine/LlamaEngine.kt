@@ -14,12 +14,19 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
         private set
 
     override fun carregar(caminhoModelo: String): Boolean {
-        if (!disponivel() || !File(caminhoModelo).exists()) return false
-        // Contexto adaptativo: em celular, 4096 estoura a memória e o Android mata o processo.
-        // Tentamos valores decrescentes até um que caiba.
-        for (nctx in intArrayOf(2048, 1536, 1024, 512)) {
-            val r = Native.nativoCarregar(caminhoModelo, nctx)
-            if (r == 0L) {
+        if (!disponivel()) return false
+        val f = File(caminhoModelo)
+        if (!f.exists()) return false
+        // Contexto conservador por tamanho do modelo: contexto grande = KV cache grande,
+        // e o Android mata o processo por memória (o app "some" e fica nos recentes).
+        val mb = f.length() / (1024 * 1024)
+        val candidatos = when {
+            mb >= 2500 -> intArrayOf(1024, 512)
+            mb >= 900 -> intArrayOf(1536, 1024, 512)
+            else -> intArrayOf(2048, 1536, 1024)
+        }
+        for (nctx in candidatos) {
+            if (Native.nativoCarregar(caminhoModelo, nctx) == 0L) {
                 caminhoAtual = caminhoModelo
                 contextoAtual = nctx
                 return true

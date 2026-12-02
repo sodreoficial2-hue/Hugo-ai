@@ -82,7 +82,7 @@ class ChatFlow(private val core: HugoCore) {
                         "O aplicativo tenta ativar automaticamente qualquer modelo já baixado.",
                     erro = true
                 )
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 responder("[falha: ${e.message}]", erro = true)
             } finally {
                 _ocupado.value = false
