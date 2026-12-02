@@ -83,7 +83,7 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.6]'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.7]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
