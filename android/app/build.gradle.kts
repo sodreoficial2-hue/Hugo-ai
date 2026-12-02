@@ -1,3 +1,8 @@
+// HUGO AI — versão centralizada (única fonte de verdade).
+// O CI valida o APK contra estes valores; não duplicar versões em outros arquivos.
+val hugoVersionCode = 6
+val hugoVersionName = "0.1.6"
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -10,10 +15,23 @@ android {
         applicationId = "br.drael.hugo"
         minSdk = 30
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.5"
+        versionCode = hugoVersionCode
+        versionName = hugoVersionName
         ndk { abiFilters += "arm64-v8a" }
         ndkVersion = "27.2.12479018"
+        // Motor offline (llama.cpp) embutido no APK a partir da v0.1.5.
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_shared")
+                cppFlags += listOf("-std=c++17", "-O3")
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("../native/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
     buildTypes {
         release {

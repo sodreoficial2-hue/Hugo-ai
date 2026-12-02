@@ -32,6 +32,12 @@ class ChatFlow(private val core: HugoCore) {
         _mensagens.value = emptyList()
     }
 
+    /** Interrompe a geração em andamento (motor local ou requisição remota). */
+    fun parar() {
+        core.engines.cancelar()
+        _ocupado.value = false
+    }
+
     fun enviar(texto: String) {
         if (texto.isBlank() || _ocupado.value) return
         _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario")

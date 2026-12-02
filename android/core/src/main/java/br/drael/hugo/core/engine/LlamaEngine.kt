@@ -28,6 +28,9 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
         return if (sb.isEmpty()) "(motor local não respondeu neste build)" else sb.toString()
     }
 
+    /** Interrompe a geração em andamento (botão Parar). */
+    fun cancelar() { if (disponivel()) Native.nativoCancelar() }
+
     companion object Native {
         @Volatile private var carregada = false
         init { try { System.loadLibrary("hugo_native"); carregada = true } catch (e: Throwable) {} }
@@ -35,6 +38,7 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
         @JvmStatic external fun nativoCarregar(caminho: String, nctx: Int): Long
         @JvmStatic external fun nativoDescarregar()
         @JvmStatic external fun nativoPronto(): Boolean
+        @JvmStatic external fun nativoCancelar()
         @JvmStatic external fun nativoCompletar(prompt: String, contexto: String, maxTokens: Int, onChunk: (String) -> Unit)
     }
 }

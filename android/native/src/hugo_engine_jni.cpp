@@ -1,12 +1,11 @@
-// HUGO AI — ponte JNI do motor local.
-// Vulkan: consulta de dispositivos para telemetria (sempre compilada).
-// LLM: llama.cpp (tag b5297) quando presente em ../libs/llama.cpp (HUGO_HAVE_LLAMA).
+// HUGO AI - ponte JNI do motor local (llama.cpp).
 #include <jni.h>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 #include <thread>
+#include <atomic>
 #include <algorithm>
 #include <vulkan/vulkan_core.h>
 
@@ -15,7 +14,9 @@
 #endif
 
 static jstring JStr(JNIEnv * env, const char * utf8) { return env->NewStringUTF(utf8); }
+
 static std::string JString(JNIEnv * env, jstring s) {
+    if (!s) return std::string();
     const char * c = env->GetStringUTFChars(s, nullptr);
     std::string r(c ? c : "");
     env->ReleaseStringUTFChars(s, c);
@@ -59,6 +60,7 @@ JNIEXPORT jstring JNICALL Java_br_drael_hugo_core_probe_HwProbe_00024Native_vulk
 #ifdef HUGO_HAVE_LLAMA
 static llama_model * g_model = nullptr;
 static llama_context * g_ctx = nullptr;
+static std::atomic<bool> g_cancelar{false};
 
 JNIEXPORT jlong JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion_nativoCarregar(
         JNIEnv * env, jclass, jstring caminho, jint nctx) {
@@ -66,16 +68,18 @@ JNIEXPORT jlong JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companio
         std::string p = JString(env, caminho);
         if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
         if (g_model) { llama_model_free(g_model); g_model = nullptr; }
+        llama_backend_init();
         llama_model_params mp = llama_model_default_params();
+        mp.n_gpu_layers = 0;
         g_model = llama_model_load_from_file(p.c_str(), mp);
         if (!g_model) return -1;
         llama_context_params cp = llama_context_default_params();
-        cp.n_ctx = nctx > 0 ? nctx : 4096;
+        cp.n_ctx = nctx > 0 ? (uint32_t) nctx : 4096u;
         cp.n_threads = std::max(2, std::min(8, (int) std::thread::hardware_concurrency()));
         cp.n_threads_batch = cp.n_threads;
-        cp.use_mmap = true;
-        g_ctx = llama_init_from_gpt_model(g_model, cp);
-        return g_ctx ? 0 : -1;
+        g_ctx = llama_init_from_model(g_model, cp);
+        if (!g_ctx) { llama_model_free(g_model); g_model = nullptr; return -1; }
+        return 0;
     } catch (...) { return -2; }
 }
 
@@ -87,50 +91,57 @@ JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion
 
 JNIEXPORT jboolean JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion_nativoPronto(
         JNIEnv *, jclass) {
-    return g_ctx ? JNI_TRUE : JNI_FALSE;
+    return (g_ctx && g_model) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion_nativoCancelar(
+        JNIEnv *, jclass) {
+    g_cancelar.store(true);
 }
 
 JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion_nativoCompletar(
         JNIEnv * env, jclass, jstring prompt, jstring contexto, jint maxTokens, jobject onChunk) {
-    if (!g_ctx || !g_model) return;
+    if (!g_ctx || !g_model || !onChunk) return;
+    g_cancelar.store(false);
     const llama_vocab * vocab = llama_model_get_vocab(g_model);
     std::string full = JString(env, prompt);
-    std::string ctx = JString(env, contexto);
-    if (!ctx.empty()) full = ctx + "\n" + full;
-    int maxTok = maxTokens > 0 ? maxTokens : 512;
 
     jclass ftype = env->FindClass("kotlin/jvm/functions/Function1");
     if (!ftype) return;
     jmethodID inv = env->GetMethodID(ftype, "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;");
+    if (!inv) { env->DeleteLocalRef(ftype); return; }
 
-    llama_batch batch = llama_batch_get_one(full.c_str());
-    if (llama_decode(g_ctx, batch) != 0) { llama_batch_free(batch); env->DeleteLocalRef(ftype); return; }
-    int pos = batch.n_tokens; // posição seguinte na sequência
-    llama_batch_free(batch);
+    // Tokeniza o prompt.
+    std::vector<llama_token> tokens(full.size() + 32);
+    int n = llama_tokenize(vocab, full.c_str(), (int32_t) full.size(),
+                           tokens.data(), (int32_t) tokens.size(), true, true);
+    if (n < 0) { env->DeleteLocalRef(ftype); return; }
+    tokens.resize(n);
 
-    try {
-        for (int i = 0; i < maxTok; ++i) {
-            float * logit = llama_get_logits(g_ctx);
-            llama_sample_temperature(g_ctx, logit, 0.7f);
-            llama_sample_top_k(g_ctx, logit, 40);
-            llama_token tok = llama_sample_token(g_ctx);
+    llama_batch batch = llama_batch_get_one(tokens.data(), (int32_t) tokens.size());
+    if (llama_decode(g_ctx, batch) != 0) { env->DeleteLocalRef(ftype); return; }
 
-            char buf[512];
-            int n = llama_token_to_piece(g_ctx, tok, buf, sizeof buf);
-            if (n > 0) {
-                jstring js = JStr(env, buf);
-                env->CallObjectMethod(onChunk, inv, js);
-                env->DeleteLocalRef(js);
-            }
-            if (llama_vocab_is_eos(*vocab, tok)) break;
+    auto * smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.7f));
+    llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
-            llama_pos p = (llama_pos)(pos + i);
-            llama_seq_id seq = 0;
-            llama_batch next = llama_batch_get_one(&tok, &p, &seq, 1, (int) llama_n_embd(g_model));
-            if (llama_decode(g_ctx, next) != 0) break;
-            llama_batch_free(next);
+    int maxTok = maxTokens > 0 ? maxTokens : 512;
+    for (int i = 0; i < maxTok && !g_cancelar.load(); ++i) {
+        llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
+        if (llama_vocab_is_eog(vocab, tok)) break;
+        char buf[256];
+        int len = llama_token_to_piece(vocab, tok, buf, sizeof buf, 0, true);
+        if (len > 0) {
+            std::string piece(buf, len);
+            jstring js = JStr(env, piece.c_str());
+            env->CallObjectMethod(onChunk, inv, js);
+            env->DeleteLocalRef(js);
         }
-    } catch (...) {}
+        llama_batch next = llama_batch_get_one(&tok, 1);
+        if (llama_decode(g_ctx, next) != 0) break;
+    }
+    llama_sampler_free(smpl);
     env->DeleteLocalRef(ftype);
 }
 #else
@@ -140,7 +151,10 @@ JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion
         JNIEnv *, jclass) {}
 JNIEXPORT jboolean JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion_nativoPronto(
         JNIEnv *, jclass) { return JNI_FALSE; }
+JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion_nativoCancelar(
+        JNIEnv *, jclass) {}
 JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Companion_nativoCompletar(
         JNIEnv *, jclass, jstring, jstring, jint, jobject) {}
 #endif
+
 }

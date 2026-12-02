@@ -19,4 +19,5 @@ class EngineRegistry(private val models: br.drael.hugo.core.models.ModelManager)
     fun descarregar() = llama.descarregar()
     fun completar(prompt: String, contexto: List<String>, onChunk: (String) -> Unit): String =
         llama.completar(prompt, contexto, onChunk)
+    fun cancelar() = llama.cancelar()
 }
