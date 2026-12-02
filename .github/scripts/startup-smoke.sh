@@ -15,12 +15,12 @@ adb install -r anterior/*.apk
 adb logcat -c
 adb shell am start -W -n "$component" || true
 sleep 4
-echo "Logcat de referência v0.1.8"
+echo "Logcat de referência v0.1.9"
 diagnostics
 adb shell am force-stop "$pkg"
 adb shell input keyevent HOME
 adb shell wm dismiss-keyguard
-adb install -r Hugo-AI-v0.1.9.apk
+adb install -r Hugo-AI-v0.1.11.apk
 adb logcat -c
 adb shell am start -W -n "$component" | tee launch.log
 grep -F 'Status: ok' launch.log

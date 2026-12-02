@@ -1,0 +1,206 @@
+package br.drael.hugo.core.diag
+
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Diagnóstico persistente do Hugo AI.
+ *
+ * Objetivo: nunca mais ficar sem saber a causa real de um encerramento.
+ * Grava em arquivo local (sobrevive à reabertura) e no logcat:
+ *  - exceções Kotlin com tipo, mensagem, stack trace e thread (registrarFalha);
+ *  - motivo real do último encerramento anormal via ApplicationExitInfo;
+ *  - estado do motor, modelo selecionado e memória no momento da falha.
+ *
+ * Nunca expõe chaves, senhas ou conteúdo de conversa.
+ */
+object Diagnostico {
+
+    private const val ARQ_SAIDA = "diag_ultima_saida.txt"
+    private const val ARQ_FALHA = "diag_ultima_falha.txt"
+    private const val TAG = "HugoDiag"
+
+    /** Estado do motor no momento da falha (preenchido pelo app antes de inferir). */
+    @Volatile var estadoMotor: String = "não inicializado"
+
+    /** Modelo em uso no momento da falha. */
+    @Volatile var modeloSelecionado: String = "nenhum"
+
+    /** Etapa de processamento em andamento. */
+    @Volatile var etapaAtual: String = "ocioso"
+
+    private fun agora(): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+
+    private fun versao(ctx: Context): String = try {
+        val pm = ctx.packageManager
+        val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            pm.getPackageInfo(ctx.packageName, PackageManager.PackageInfoFlags.of(0))
+        else @Suppress("DEPRECATION") pm.getPackageInfo(ctx.packageName, 0)
+        val nome = pi.versionName ?: "?"
+        val codigo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+            pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+        "$nome (código $codigo)"
+    } catch (e: Throwable) {
+        "desconhecida"
+    }
+
+    private fun memoriaLivreMb(ctx: Context): Long = try {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        mi.availMem / (1024 * 1024)
+    } catch (e: Throwable) {
+        -1L
+    }
+
+    /**
+     * Registra uma falha com TODOS os detalhes disponíveis.
+     * Chamado de qualquer ponto do código (inclusive de corrotinas) antes de
+     * apresentar a mensagem ao usuário.
+     */
+    fun registrarFalha(ctx: Context, origem: String, t: Throwable) {
+        val sb = StringWriter()
+        val pw = PrintWriter(sb)
+        pw.println("=== Falha registrada em $origem ===")
+        pw.println("Data/hora: ${agora()}")
+        pw.println("Versão do app: ${versao(ctx)}")
+        pw.println("Tipo da exceção: ${t.javaClass.name}")
+        pw.println("Mensagem: ${t.message ?: "(sem mensagem)"}")
+        pw.println("Thread: ${Thread.currentThread().name}")
+        pw.println("Etapa: $etapaAtual")
+        pw.println("Modelo selecionado: $modeloSelecionado")
+        pw.println("Estado do motor: $estadoMotor")
+        pw.println("Memória livre: ${memoriaLivreMb(ctx)} MB")
+        pw.println("Aparelho: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        pw.println("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
+        var causa = t.cause
+        var nivel = 1
+        while (causa != null && nivel <= 3) {
+            pw.println("Causa $nivel: ${causa.javaClass.name}: ${causa.message}")
+            causa = causa.cause
+            nivel++
+        }
+        pw.println("--- stack trace ---")
+        t.printStackTrace(pw)
+        pw.flush()
+        val texto = sb.toString()
+        try {
+            File(ctx.filesDir, ARQ_FALHA).writeText(texto)
+        } catch (e: Throwable) {
+            // gravação nunca deve derrubar o app
+        }
+        Log.e(TAG, texto)
+    }
+
+    /** Lê a última saída anormal do processo (ApplicationExitInfo) e grava um resumo. */
+    fun registrarUltimaSaida(ctx: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        try {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val info = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5)
+                .firstOrNull { it.reason != ApplicationExitInfo.REASON_USER_REQUESTED }
+                ?: return
+            val motivo = when (info.reason) {
+                ApplicationExitInfo.REASON_LOW_MEMORY ->
+                    "MEMÓRIA INSUFICIENTE — o Android encerrou o processo (OOM)"
+                ApplicationExitInfo.REASON_SIGNALED ->
+                    "FALHA NATIVA — processo morto pelo sinal ${info.status} (provável crash no llama.cpp)"
+                ApplicationExitInfo.REASON_CRASH ->
+                    "EXCEÇÃO NÃO TRATADA no código Kotlin"
+                ApplicationExitInfo.REASON_CRASH_NATIVE ->
+                    "CRASH NATIVO (SIGSEGV/SIGABRT)"
+                ApplicationExitInfo.REASON_ANR ->
+                    "SEM RESPOSTA (ANR) — travamento da thread principal"
+                ApplicationExitInfo.REASON_INITIALIZATION_FAILURE ->
+                    "FALHA DE INICIALIZAÇÃO"
+                ApplicationExitInfo.REASON_OTHER -> "encerramento por outro motivo"
+                else -> "encerramento inesperado (código ${info.reason})"
+            }
+            val texto = buildString {
+                appendLine("Última saída anormal do Hugo AI:")
+                appendLine("Data/hora: ${agora()}")
+                appendLine("Motivo: $motivo")
+                appendLine("Descrição do sistema: ${info.description ?: "(sem descrição)"}")
+                appendLine("PSS: ${info.pss} KB · RSS: ${info.rss} KB")
+                appendLine("Versão do app: ${versao(ctx)}")
+                appendLine("Aparelho: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
+                appendLine("Memória livre agora: ${memoriaLivreMb(ctx)} MB")
+            }
+            File(ctx.filesDir, ARQ_SAIDA).writeText(texto)
+            Log.e(TAG, texto)
+        } catch (e: Throwable) {
+            Log.e(TAG, "não foi possível ler ApplicationExitInfo", e)
+        }
+    }
+
+    fun ultimaSaida(ctx: Context): String {
+        val f = File(ctx.filesDir, ARQ_SAIDA)
+        return if (f.exists()) f.readText() else ""
+    }
+
+    fun ultimaFalha(ctx: Context): String {
+        val f = File(ctx.filesDir, ARQ_FALHA)
+        return if (f.exists()) f.readText() else ""
+    }
+
+    /** Há falha registrada que ainda não foi mostrada ao usuário? */
+    fun haFalhaNova(ctx: Context): Boolean = try {
+        val f = File(ctx.filesDir, ARQ_FALHA)
+        f.exists() && f.length() > 0
+    } catch (e: Throwable) {
+        false
+    }
+
+    fun limpar(ctx: Context) {
+        File(ctx.filesDir, ARQ_SAIDA).delete()
+        File(ctx.filesDir, ARQ_FALHA).delete()
+    }
+
+    /**
+     * Diagnóstico completo, pronto para copiar e enviar.
+     * Não inclui credenciais, chaves de API nem conteúdo de conversas.
+     */
+    fun texto(ctx: Context): String = buildString {
+        appendLine("=== Diagnóstico Hugo AI ===")
+        appendLine("Data/hora: ${agora()}")
+        appendLine("Versão do app: ${versao(ctx)}")
+        appendLine("Aparelho: ${Build.MANUFACTURER} ${Build.MODEL}")
+        appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
+        appendLine("Memória livre: ${memoriaLivreMb(ctx)} MB")
+        appendLine("Etapa atual: $etapaAtual")
+        appendLine("Modelo selecionado: $modeloSelecionado")
+        appendLine("Estado do motor: $estadoMotor")
+        val lib = runCatching { br.drael.hugo.core.engine.LlamaEngine.libPronta() }.getOrDefault(false)
+        appendLine("Biblioteca nativa: ${if (lib) "carregada" else "NÃO carregada"}")
+
+        val falha = ultimaFalha(ctx)
+        val saida = ultimaSaida(ctx)
+        if (falha.isNotBlank()) {
+            appendLine()
+            appendLine("--- ÚLTIMA EXCEÇÃO (detalhada) ---")
+            append(falha)
+        }
+        if (saida.isNotBlank()) {
+            appendLine()
+            appendLine("--- ÚLTIMO ENCERRAMENTO ANORMAL ---")
+            append(saida)
+        }
+        if (falha.isBlank() && saida.isBlank()) {
+            appendLine()
+            appendLine("Nenhuma falha registrada desde a instalação.")
+        }
+    }
+}

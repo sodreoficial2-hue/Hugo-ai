@@ -46,13 +46,19 @@ class ChatFlow(private val core: HugoCore) {
         _ocupado.value = true
         scope.launch {
             try {
+                br.drael.hugo.core.diag.Diagnostico.etapaAtual = "buscando memória"
                 val contexto = core.memory.buscar(texto, k = 4)
                 val decisao = core.router.decidir(texto)
 
                 // 1) Motor local (llama.cpp) — prioridade quando pronto.
+                br.drael.hugo.core.diag.Diagnostico.etapaAtual = "carregando modelo local"
                 val motor = core.models.motorProntoParaChat()
                 if (motor != null) {
+                    br.drael.hugo.core.diag.Diagnostico.modeloSelecionado = motor.id
+                    br.drael.hugo.core.diag.Diagnostico.estadoMotor = "local pronto"
+                    br.drael.hugo.core.diag.Diagnostico.etapaAtual = "gerando resposta local"
                     val resposta = core.engines.completar(texto, contexto) { }
+                    br.drael.hugo.core.diag.Diagnostico.etapaAtual = "concluído"
                     responder(resposta)
                     core.memory.auditoria.gravar("chat", "local (${decisao.alvo}) · ${motor.id}")
                     return@launch
@@ -85,10 +91,16 @@ class ChatFlow(private val core: HugoCore) {
                     erro = true
                 )
             } catch (e: Throwable) {
-                // Registra a exceção completa para diagnóstico
-                Diagnostico.registrarFalha("chat.enviar", e)
-                // Mostra mensagem acessível ao usuário
-                responder("[falha: ${if (e.message != null) e.message else "erro desconhecido"}]", erro = true)
+                // Registra tipo, mensagem, stack trace, thread, modelo e estado do motor.
+                br.drael.hugo.core.diag.Diagnostico.registrarFalha(core.appContext(), "chat.enviar", e)
+                // Mantém o app aberto e informa de forma clara e copiável.
+                val detalhe = e.message?.take(200) ?: e.javaClass.simpleName
+                responder(
+                    "Não consegui concluir esta mensagem.\n\n" +
+                        "Detalhe técnico: $detalhe\n\n" +
+                        "A mensagem foi preservada. Use o botão \"Copiar diagnóstico\" para enviar o relatório técnico.",
+                    erro = true
+                )
             } finally {
                 _ocupado.value = false
             }

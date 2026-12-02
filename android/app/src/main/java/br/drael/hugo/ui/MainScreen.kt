@@ -157,6 +157,15 @@ fun MainScreen(core: HugoCore, activity: Activity) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
+    // Se houve falha registrada, mostra o diagnóstico automaticamente na abertura.
+    val ctxApp = androidx.compose.ui.platform.LocalContext.current
+    var mostrarDiag by remember {
+        mutableStateOf(br.drael.hugo.core.diag.Diagnostico.haFalhaNova(ctxApp))
+    }
+    if (mostrarDiag) {
+        JanelaDiagnostico(ctxApp) { mostrarDiag = false }
+    }
+
     HugoTheme(settings) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -351,7 +360,7 @@ private fun Bolha(m: Mensagem) {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     OutlinedButton(
                         onClick = {
-                            val d = br.drael.hugo.diag.Diagnostico.texto(ctx)
+                            val d = br.drael.hugo.core.diag.Diagnostico.texto(ctx)
                             val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                                 as android.content.ClipboardManager
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("diagnóstico", d))
