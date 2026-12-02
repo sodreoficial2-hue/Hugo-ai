@@ -1,5 +1,13 @@
 # Resultados de testes
 
+## Validação da Release v0.1.8 — PASS (CI #39)
+
+[E] Build Android OK (arm64-v8a, debug, motor nativo llama.cpp); assinatura apksigner OK; versionName=0.1.8.
+[E] Teste de fumaça Android 16 (API 36): base v0.1.7 → atualização para v0.1.8 → abertura → navegação. PASS.
+[E] Varredura de modelos na inicialização compila e roda sem crash.
+[G] Ativação do modelo e inferência offline no Realme GT3: NÃO testados (pendente de teste físico).
+[G] SHA-256 do APK: ver ativo da release v0.1.8.
+
 ## Validação da Release v0.1.7 — PASS (CI #37/#38)
 
 [E] Build Android OK (arm64-v8a, debug, motor nativo llama.cpp); assinatura apksigner OK; versionName=0.1.7.

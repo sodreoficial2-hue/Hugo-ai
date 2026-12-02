@@ -1,5 +1,17 @@
 # Estado do projeto — resumo para retomada
 
+## v0.1.8 — PUBLICADA e VALIDADA (2026-12-02)
+
+- **Correção da ativação do motor offline (causa raiz):** a varredura de modelos (`recalcular()`)
+  só acontecia dentro de `baixar()`. Com o app recém-aberto, `estados` estava vazio, então
+  `motorProntoParaChat()` não encontrava nada e o Chat dizia "não há IA" — mesmo com os modelos
+  já baixados no aparelho. Agora `HugoApp.onCreate` varre o disco automaticamente.
+- **Ativação automática:** `prepararEAtivar()` executa integridade → tipo → registro → motor →
+  carga → teste funcional → disponível. A janela acessível continua aberta durante a preparação.
+- **Diagnóstico real:** o Chat informa o motivo técnico da falha em vez de mensagem genérica.
+- Link APK: https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.8/Hugo-AI-v0.1.8.apk
+- Pendente: comprovar inferência real offline no Realme GT3 (teste físico do usuário).
+
 ## v0.1.7 — PUBLICADA e VALIDADA (2026-12-02)
 
 - **Download de modelos corrigido**: URLs do catálogo davam 404 (nomes de arquivo errados no

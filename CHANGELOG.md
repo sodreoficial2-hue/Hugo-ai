@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.8] — publicada e validada (2026-12-02)
+### Corrigido (modelos baixados não eram reconhecidos)
+- **Causa raiz:** `recalcular()` (varredura do disco) só era chamado dentro de `baixar()`.
+  Em app recém-aberto, `estados` ficava vazio e `motorProntoParaChat()` não encontrava nenhum
+  modelo — mesmo com os arquivos já no disco. O Chat então dizia "não há IA disponível".
+- `HugoApp.onCreate` agora executa a varredura de modelos na inicialização.
+- `motorProntoParaChat` passou a varrer o disco como fallback e a registrar o motivo real da falha.
+- `LlamaEngine.carregar` não depende mais de `nativoPronto()`; `caminhoAtual` é setado corretamente.
+- Teste funcional após carregar: só declara "pronto" se gerar texto de verdade.
+### Adicionado (ativação automática)
+- `prepararEAtivar()`: integridade → tipo → registro → motor → carga → teste → disponível.
+- A janela acessível continua aberta após o download e anuncia cada etapa, sem percentual fictício.
+- Chat mostra o **motivo técnico** em vez da mensagem genérica.
+
 ## [0.1.7] — publicada e validada (2026-12-02)
 ### Corrigido (download travado em 0%)
 - **Causa raiz**: URLs do catálogo com nomes de arquivo inexistentes no Hugging Face
