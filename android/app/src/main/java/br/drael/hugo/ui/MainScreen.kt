@@ -348,6 +348,16 @@ private fun Bolha(m: Mensagem) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error
                     )
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    OutlinedButton(
+                        onClick = {
+                            val d = br.drael.hugo.diag.Diagnostico.texto(ctx)
+                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("diagnóstico", d))
+                        },
+                        modifier = Modifier.fillMaxWidth().height(56.dp)
+                    ) { Text("Copiar diagnóstico", style = MaterialTheme.typography.bodyLarge) }
                 }
             }
         }

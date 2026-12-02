@@ -24,6 +24,15 @@ jobs:
       - name: Gera wrapper do projeto
         working-directory: android
         run: gradle wrapper --gradle-version 8.10.2 --no-daemon
+      - name: Baixa llama.cpp (motor de IA local)
+        working-directory: android
+        run: |
+          mkdir -p libs
+          if [ ! -d libs/llama.cpp ]; then
+            git clone --depth 1 --branch v1.0.0 https://github.com/ggml-org/llama.cpp libs/llama.cpp
+          fi
+          test -f libs/llama.cpp/CMakeLists.txt || { echo "::error::llama.cpp ausente"; exit 1; }
+          echo "llama.cpp pronto"
       - name: Build APK (debug, arm64-v8a, motor nativo llama.cpp)
         working-directory: android
         run: |
@@ -50,7 +59,7 @@ jobs:
       - name: Sube artefato APK
         uses: actions/upload-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.8
+          name: hugo-ai-debug-v0.1.9
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -61,7 +70,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.8
+          name: hugo-ai-debug-v0.1.9
       - name: Confere lib nativa no APK
         run: |
           mkdir -p apk && unzip -o -q app-debug.apk -d apk
@@ -83,7 +92,7 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.8]'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.9]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
@@ -91,7 +100,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.8
+          name: hugo-ai-debug-v0.1.9
       - name: Assina com a identidade permanente do projeto
         env:
           SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
@@ -104,26 +113,26 @@ jobs:
           jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
           jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
           unset SIGNING
-          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.8.apk app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.8.apk
-          unzip -tq Hugo-AI-v0.1.8.apk
-          "$tools/aapt" dump badging Hugo-AI-v0.1.8.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.8'" "$work/badging"
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.9.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.9.apk
+          unzip -tq Hugo-AI-v0.1.9.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.9.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.9'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Hugo-AI-v0.1.8.apk") as apk:
+          with ZipFile("Hugo-AI-v0.1.9.apk") as apk:
               libs = [p for p in apk.namelist() if p.startswith("lib/arm64-v8a/")]
               print("libs nativas:", libs)
               assert any("libhugo_native.so" in p for p in libs), "libhugo_native.so ausente"
           PY
-          sha256sum Hugo-AI-v0.1.8.apk | tee Hugo-AI-v0.1.8.apk.sha256
+          sha256sum Hugo-AI-v0.1.9.apk | tee Hugo-AI-v0.1.9.apk.sha256
       - name: Prepara teste de atualização (base v0.1.2)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.7 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
+          gh release download v0.1.8 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
           sudo chmod a+rw /dev/kvm
           # O emulador e a imagem precisam compartilhar o disco com o SDK.
           sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet /opt/ghc
@@ -147,6 +156,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.8 Hugo-AI-v0.1.8.apk Hugo-AI-v0.1.8.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.8" --notes "Motor offline llama.cpp embutido no APK (JNI + CMake + NDK, arm64-v8a), com correção da API de inferência (tokenização, sampler chain, cancelamento) e botão Parar. Rede de provedores gratuitos com failover. Versão intermediária: o motor offline ainda precisa de comprovação de inferência real sem internet no dispositivo." 
-          gh release download v0.1.8 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
-          cmp Hugo-AI-v0.1.8.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.8.apk"
+          gh release create v0.1.9 Hugo-AI-v0.1.9.apk Hugo-AI-v0.1.9.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.9" --notes "Motor offline llama.cpp embutido no APK (JNI + CMake + NDK, arm64-v8a), com correção da API de inferência (tokenização, sampler chain, cancelamento) e botão Parar. Rede de provedores gratuitos com failover. Versão intermediária: o motor offline ainda precisa de comprovação de inferência real sem internet no dispositivo." 
+          gh release download v0.1.9 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.9.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.9.apk"

@@ -1,0 +1,60 @@
+package br.drael.hugo.diag
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Build
+import java.io.File
+
+/**
+ * Diagnóstico de encerramentos inesperados.
+ *
+ * O Android mata o processo por falta de memória (OOM) ou por falha nativa (SIGSEGV),
+ * e nesses casos o app "some" da tela sem mostrar erro. O ApplicationExitInfo permite
+ * descobrir a causa real na próxima abertura.
+ */
+object Diagnostico {
+
+    private const val ARQ = "diag_ultima_saida.txt"
+
+    /** Lê a última saída anormal do processo e grava um resumo legível. */
+    fun registrarUltimaSaida(ctx: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        try {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val info = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 3)
+                .firstOrNull { it.reason != ApplicationExitInfo.REASON_USER_REQUESTED }
+                ?: return
+            val motivo = when (info.reason) {
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "MEMÓRIA INSUFICIENTE (OOM) — o Android encerrou o processo"
+                ApplicationExitInfo.REASON_SIGNALED -> "FALHA NATIVA (sinal ${info.status}) — provável crash no llama.cpp"
+                ApplicationExitInfo.REASON_CRASH -> "EXCEÇÃO NÃO TRATADA no código Kotlin"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH NATIVO (SIGSEGV/SIGABRT)"
+                ApplicationExitInfo.REASON_ANR -> "SEM RESPOSTA (ANR) — travamento da thread principal"
+                else -> "encerramento inesperado (código ${info.reason})"
+            }
+            val texto = buildString {
+                appendLine("Última saída anormal do Hugo AI:")
+                appendLine("Motivo: $motivo")
+                appendLine("Descrição: ${info.description ?: "sem descrição"}")
+                appendLine("PSS no momento: ${info.pss} KB · RSS: ${info.rss} KB")
+                appendLine("Aparelho: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
+            }
+            File(ctx.filesDir, ARQ).writeText(texto)
+        } catch (e: Throwable) {
+            // Diagnóstico nunca deve derrubar o app.
+        }
+    }
+
+    /** Texto do último diagnóstico, ou vazio se não houve falha. */
+    fun ultimaSaida(ctx: Context): String {
+        val f = File(ctx.filesDir, ARQ)
+        return if (f.exists()) f.readText() else ""
+    }
+
+    fun limpar(ctx: Context) {
+        File(ctx.filesDir, ARQ).delete()
+    }
+}
+
+private typealias ApplicationExitInfo = android.app.ApplicationExitInfo

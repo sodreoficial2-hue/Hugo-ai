@@ -21,5 +21,7 @@ class HugoApp : Application() {
         appScope.launch { core.jobs.retomarAbertos() }
         // Reconhecimento automático dos modelos já baixados (sem exigir ação do usuário).
         appScope.launch { core.models.recalcular() }
+        // Registra a causa real de encerramentos inesperados (OOM / crash nativo).
+        appScope.launch { br.drael.hugo.diag.Diagnostico.registrarUltimaSaida(this@HugoApp) }
     }
 }

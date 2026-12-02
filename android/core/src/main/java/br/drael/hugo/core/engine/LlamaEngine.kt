@@ -9,11 +9,23 @@ import java.io.File
 class LlamaEngine(override val id: String = "llama") : InferenceEngine {
     private var caminhoAtual: String? = null
 
+    /** Contexto efetivamente carregado (0 = nenhum). */
+    @Volatile var contextoAtual: Int = 0
+        private set
+
     override fun carregar(caminhoModelo: String): Boolean {
         if (!disponivel() || !File(caminhoModelo).exists()) return false
-        val ok = Native.nativoCarregar(caminhoModelo, 4096) == 0L
-        if (ok) caminhoAtual = caminhoModelo
-        return ok
+        // Contexto adaptativo: em celular, 4096 estoura a memória e o Android mata o processo.
+        // Tentamos valores decrescentes até um que caiba.
+        for (nctx in intArrayOf(2048, 1536, 1024, 512)) {
+            val r = Native.nativoCarregar(caminhoModelo, nctx)
+            if (r == 0L) {
+                caminhoAtual = caminhoModelo
+                contextoAtual = nctx
+                return true
+            }
+        }
+        return false
     }
 
     override fun descarregar() { if (disponivel()) Native.nativoDescarregar(); caminhoAtual = null }
