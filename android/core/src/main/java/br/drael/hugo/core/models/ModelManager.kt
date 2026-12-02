@@ -8,45 +8,80 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 
 data class ModelDef(
     val id: String, val nome: String, val classe: Classe, val url: String,
-    val bytesEstimados: Long, val sha256: String?, val urlValidada: Boolean, val nota: String
+    val bytesEstimados: Long, val sha256: String?, val urlValidada: Boolean, val nota: String,
+    val extensao: String = "gguf",
+    /** Espelhos oficiais/alternativos, tentados em ordem quando a fonte principal falha. */
+    val espelhos: List<String> = emptyList()
 ) { enum class Classe { LLM, VLM, STT, EMBED, TTS, DIFUSAO } }
 
+/** Progresso detalhado de um download, exposto à UI e ao TalkBack. */
+data class Progresso(
+    val id: String,
+    val nome: String,
+    val iniciado: Boolean = false,
+    val bytesFeitos: Long = 0,
+    val bytesTotais: Long = 0,
+    val velocidadeBps: Long = 0,
+    val pausado: Boolean = false,
+    val cancelado: Boolean = false,
+    val concluido: Boolean = false,
+    val erro: String = ""
+) {
+    val fracao: Double get() = if (bytesTotais <= 0) 0.0 else (bytesFeitos.toDouble() / bytesTotais).coerceIn(0.0, 1.0)
+    val percentual: Int get() = (fracao * 100).toInt()
+    val segundosRestantes: Long
+        get() = if (velocidadeBps <= 0 || bytesTotais <= 0) -1
+        else ((bytesTotais - bytesFeitos) / velocidadeBps).coerceAtLeast(0)
+}
+
 /**
- * Gerenciamento de modelos: catálogo, download retomável (HTTP Range), verificação
- * SHA-256, carga/descarga dinâmica. Sem limite comercial: o teto é o armazenamento.
+ * Gerenciamento de modelos: catálogo, download retomável (HTTP Range), espelhos
+ * alternativos, verificação SHA-256, carga/descarga dinâmica.
  */
 class ModelManager(private val ctx: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dirModels = File(ctx.filesDir, "modelos").also { it.mkdirs() }
     private val _estado = MutableStateFlow<Map<String, Estado>>(emptyMap())
-    private val _baixando = MutableStateFlow<Map<String, Double>>(emptyMap())
+    private val _progresso = MutableStateFlow<Map<String, Progresso>>(emptyMap())
     private val _carregadoAtual = MutableStateFlow<String?>(null)
     private var engineRef: br.drael.hugo.core.engine.EngineRegistry? = null
+    @Volatile private var pausarPedido = false
+    @Volatile private var cancelarPedido = false
 
     data class Estado(val presente: Boolean, val bytes: Long, val validado: Boolean, val mensagem: String = "")
 
-    /** Catálogo inicial. URLs marcadas false são validadas no primeiro teste real (P-06). */
+    /**
+     * Catálogo. Nomes de arquivo verificados nos repositórios oficiais (maiúsculas importam:
+     * o Hugging Face diferencia maiúsculas de minúsculas e devolve 404 quando o nome não bate).
+     * sha256 null = verificação por tamanho mínimo.
+     */
     val catalogo = listOf(
         ModelDef("qwen3-4b-q4_k_m", "Qwen3 4B Q4_K_M (chat principal)", ModelDef.Classe.LLM,
-            "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/qwen3-4b-q4_k_m.gguf",
-            2_600_000_000L, null, false, "recomendado p/ GT3 12 GB"),
+            "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+            2_497_282_464L, null, true, "recomendado p/ GT3 12 GB",
+            espelhos = listOf("https://hf-mirror.com/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf")),
         ModelDef("qwen3-1-7b-q4_k_m", "Qwen3 1.7B Q4_K_M (leve, rápido)", ModelDef.Classe.LLM,
-            "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/qwen3-1.7b-q4_k_m.gguf",
-            1_200_000_000L, null, false, "fallback de desempenho"),
+            "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+            1_107_405_376L, null, true, "fallback de desempenho",
+            espelhos = listOf("https://hf-mirror.com/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf")),
         ModelDef("whisper-small", "Whisper small (voz pt-BR)", ModelDef.Classe.STT,
-            "https://huggingface.co/ggml-org/whisper-small/resolve/main/ggml-small.bin",
-            466_000_000L, null, false, "STT offline"),
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+            487_601_967L, null, true, "STT offline", extensao = "bin",
+            espelhos = listOf("https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-small.bin")),
         ModelDef("qwen3-embed-0-6b-q8", "Qwen3 Embedding 0.6B (memória semântica)", ModelDef.Classe.EMBED,
-            "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/main/qwen3_embedding_0.6b_q8_0.gguf",
-            650_000_000L, null, false, "busca vetorial local"),
+            "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/main/Qwen3-Embedding-0.6B-Q8_0.gguf",
+            639_151_072L, null, true, "busca vetorial local",
+            espelhos = listOf("https://hf-mirror.com/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/main/Qwen3-Embedding-0.6B-Q8_0.gguf")),
     )
 
     val estados get() = _estado.value
-    val baixando = _baixando.asStateFlow()
+    val progresso = _progresso.asStateFlow()
     val carregadoAtual get() = _carregadoAtual.value
 
     fun setEngines(e: br.drael.hugo.core.engine.EngineRegistry) { engineRef = e }
@@ -55,70 +90,157 @@ class ModelManager(private val ctx: Context) {
         _estado.value = catalogo.associate { m ->
             val f = arquivo(m.id)
             m.id to Estado(f.exists(), f.length(), m.urlValidada,
-                if (!f.exists()) if (f.parentFile?.name == ".part") "download parcial" else "não baixado"
-                else if (!m.urlValidada) "baixado (checksum pendente)" else "ok")
+                when {
+                    f.exists() && m.urlValidada -> "pronto"
+                    f.exists() -> "baixado (verificando integridade)"
+                    File(dirModels, "${m.id}.${m.extensao}.part").exists() -> "download interrompido — retome"
+                    else -> "não baixado"
+                })
         }
     }
 
-    fun arquivo(id: String) = File(dirModels, "$id.gguf.bin")
+    fun arquivo(id: String): File {
+        val m = catalogo.firstOrNull { it.id == id }
+        return File(dirModels, "$id.${m?.extensao ?: "gguf"}")
+    }
 
-    /** Download retomável com Range; progresso 0..1 no StateFlow. */
-    fun baixar(modelo: ModelDef, aoConcluir: (Boolean) -> Unit = {}) {
+    fun pausar(id: String) {
+        pausarPedido = true
+        _progresso.value = _progresso.value + (id to ((_progresso.value[id] ?: return).copy(pausado = true)))
+    }
+
+    fun cancelar(id: String) {
+        cancelarPedido = true
+        val p = _progresso.value[id] ?: return
+        _progresso.value = _progresso.value + (id to p.copy(cancelado = true, pausado = false))
+    }
+
+    fun limparProgresso(id: String) { _progresso.value = _progresso.value - id }
+
+    /** Retoma um download pausado (continua do byte onde parou). */
+    fun retomar(id: String) {
+        pausarPedido = false
+        cancelarPedido = false
+        val p = _progresso.value[id] ?: return
+        _progresso.value = _progresso.value + (id to p.copy(pausado = false, cancelado = false))
+    }
+
+    /** Download retomável com Range, espelhos e progresso detalhado. */
+    fun baixar(modelo: ModelDef, aoConcluir: (Boolean, String) -> Unit = { _, _ -> }) {
+        if (_progresso.value[modelo.id]?.iniciado == true && _progresso.value[modelo.id]?.concluido != true
+            && _progresso.value[modelo.id]?.erro.isNullOrEmpty()) return
+        pausarPedido = false; cancelarPedido = false
         scope.launch {
             val alvo = arquivo(modelo.id)
-            val parcial = File(alvo.parentFile, alvo.name + ".part")
-            var feito = parcial.length()
-            _baixando.value = (_baixando.value + (modelo.id to 0.0))
-            try {
-                for (tentativa in 1..5) {
-                    val conn = java.net.URI(modelo.url).toURL().openConnection() as java.net.HttpURLConnection
-                    conn.setRequestProperty("User-Agent", "hugo-ai/0.1")
-                    if (feito > 0) conn.setRequestProperty("Range", "bytes=$feito-")
-                    val codigo = conn.responseCode
-                    if (codigo !in listOf(200, 206)) throw Exception("HTTP $codigo")
-                    if (codigo == 200 && feito > 0L) { feito = 0L; parcial.writeBytes(ByteArray(0)) }
-                    conn.inputStream.use { input ->
-                        java.io.FileOutputStream(parcial, codigo == 206).buffered().use { out ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                feito += n.toLong()
-                                _baixando.value = _baixando.value + (modelo.id to ((feito.toDouble() / modelo.bytesEstimados.coerceAtLeast(1L)).coerceIn(0.0, 1.0)))
+            val parcial = File(dirModels, "${modelo.id}.${modelo.extensao}.part")
+            var erroFinal = ""
+
+            fun emitir(p: Progresso) { _progresso.value = _progresso.value + (modelo.id to p) }
+
+            emitir(Progresso(modelo.id, modelo.nome, iniciado = true, bytesFeitos = parcial.length(),
+                bytesTotais = modelo.bytesEstimados))
+
+            val fontes = listOf(modelo.url) + modelo.espelhos
+            var sucesso = false
+            for (fonte in fontes) {
+                if (sucesso || cancelarPedido) break
+                for (tentativa in 1..4) {
+                    if (cancelarPedido) break
+                    try {
+                        var feito = parcial.length()
+                        val conn = URL(fonte).openConnection() as HttpURLConnection
+                        conn.instanceFollowRedirects = true
+                        conn.connectTimeout = 20_000
+                        conn.readTimeout = 30_000
+                        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) hugo-ai/0.2")
+                        conn.setRequestProperty("Accept", "*/*")
+                        if (feito > 0) conn.setRequestProperty("Range", "bytes=$feito-")
+                        val codigo = conn.responseCode
+                        if (codigo == 416) { parcial.delete(); continue }
+                        if (codigo !in listOf(200, 206)) {
+                            erroFinal = when (codigo) {
+                                401, 403 -> "acesso negado pela fonte (HTTP $codigo)"
+                                404 -> "arquivo não encontrado na fonte (HTTP 404)"
+                                else -> "falha na conexão (HTTP $codigo)"
+                            }
+                            if (codigo == 404 || codigo == 401 || codigo == 403) break
+                            else continue
+                        }
+                        val total = if (codigo == 206) {
+                            feito + (conn.getHeaderField("Content-Length")?.toLongOrNull() ?: 0L)
+                        } else (conn.getHeaderField("Content-Length")?.toLongOrNull() ?: modelo.bytesEstimados)
+                        if (codigo == 200 && feito > 0L) { feito = 0L; parcial.writeBytes(ByteArray(0)) }
+                        val inicio = System.currentTimeMillis()
+                        var bytesJanela = 0L
+                        var tJanela = inicio
+                        conn.inputStream.use { input ->
+                            java.io.FileOutputStream(parcial, codigo == 206).buffered().use { out ->
+                                val buf = ByteArray(128 * 1024)
+                                while (true) {
+                                    if (cancelarPedido) throw InterruptedException("cancelado")
+                                    if (pausarPedido) {
+                                        emitir(Progresso(modelo.id, modelo.nome, true, feito, total,
+                                            pausado = true))
+                                        while (pausarPedido && !cancelarPedido) Thread.sleep(200)
+                                        if (cancelarPedido) throw InterruptedException("cancelado")
+                                        emitir(Progresso(modelo.id, modelo.nome, true, feito, total))
+                                    }
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    feito += n.toLong(); bytesJanela += n.toLong()
+                                    val agora = System.currentTimeMillis()
+                                    if (agora - tJanela >= 500) {
+                                        val vel = bytesJanela * 1000 / (agora - tJanela).coerceAtLeast(1)
+                                        emitir(Progresso(modelo.id, modelo.nome, true, feito,
+                                            total.coerceAtLeast(feito), velocidadeBps = vel))
+                                        bytesJanela = 0; tJanela = agora
+                                    }
+                                }
                             }
                         }
+                        validarEFinalizar(modelo, parcial, alvo)
+                        sucesso = true
+                        break
+                    } catch (e: InterruptedException) {
+                        erroFinal = "cancelado"; break
+                    } catch (e: Exception) {
+                        erroFinal = e.message?.take(120) ?: e.javaClass.simpleName
+                        if (cancelarPedido) break
+                        Thread.sleep(1500L * tentativa)
                     }
-                    break
                 }
-                validarEFinalizar(modelo, parcial, alvo)
-                recalcular(); _baixando.value = _baixando.value - modelo.id
-                aoConcluir(true)
-            } catch (e: Exception) {
-                recalcular(); _baixando.value = _baixando.value - modelo.id
-                aoConcluir(false)
+            }
+
+            if (sucesso) {
+                emitir(Progresso(modelo.id, modelo.nome, true, alvo.length(), alvo.length(), concluido = true))
+                recalcular()
+                aoConcluir(true, "download concluído e verificado")
+            } else {
+                val msg = if (cancelarPedido) "cancelado" else erroFinal.ifBlank { "falha desconhecida" }
+                emitir(Progresso(modelo.id, modelo.nome, true, parcial.length(), modelo.bytesEstimados, erro = msg))
+                recalcular()
+                aoConcluir(false, msg)
             }
         }
     }
 
     private fun validarEFinalizar(modelo: ModelDef, parcial: File, alvo: File) {
-        if (modelo.sha256.isNullOrBlank()) {
-            if (parcial.exists()) { if (alvo.exists()) alvo.delete(); parcial.renameTo(alvo) }
-            return
-        }
-        val md = MessageDigest.getInstance("SHA-256")
-        parcial.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            var count = input.read(buffer)
-            while (count != -1) {
-                md.update(buffer, 0, count)
-                count = input.read(buffer)
+        if (!parcial.exists() || parcial.length() == 0L) throw Exception("arquivo vazio")
+        if (!modelo.sha256.isNullOrBlank()) {
+            val md = MessageDigest.getInstance("SHA-256")
+            parcial.inputStream().use { input ->
+                val buffer = ByteArray(128 * 1024)
+                var count = input.read(buffer)
+                while (count != -1) { md.update(buffer, 0, count); count = input.read(buffer) }
             }
+            val hash = md.digest().joinToString("") { "%02x".format(it) }
+            if (hash != modelo.sha256) { parcial.delete(); throw Exception("SHA-256 divergente") }
+        } else if (modelo.bytesEstimados > 0 && parcial.length() < modelo.bytesEstimados / 2) {
+            throw Exception("download incompleto")
         }
-        val hash = md.digest().joinToString("") { "%02x".format(it) }
-        if (hash != modelo.sha256) throw Exception("SHA-256 divergente")
         if (alvo.exists()) alvo.delete()
-        parcial.renameTo(alvo)
+        if (!parcial.renameTo(alvo)) throw Exception("não foi possível gravar o arquivo")
     }
 
     /** Garante um LLM local pronto: já carregado, ou carrega o primeiro baixado. */

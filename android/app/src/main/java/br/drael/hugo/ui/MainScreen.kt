@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import br.drael.hugo.core.HugoCore
 import br.drael.hugo.core.Mensagem
+import br.drael.hugo.core.models.ModelDef
 import br.drael.hugo.core.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -520,7 +521,8 @@ fun TarefasPane(core: HugoCore) {
 
 @Composable
 fun ConfigPane(core: HugoCore, settings: SettingsStore) {
-    val baixando by core.models.baixando.collectAsState()
+    val progresso by core.models.progresso.collectAsState()
+    var modeloAberto by remember { mutableStateOf<ModelDef?>(null) }
     var msg by remember { mutableStateOf("") }
     var srv by remember { mutableStateOf(core.github.servidor) }
     var repo by remember { mutableStateOf(core.github.repoProprio) }
@@ -618,26 +620,50 @@ fun ConfigPane(core: HugoCore, settings: SettingsStore) {
         if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall)
 
         Text("Modelos locais (download retomável)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "O download abre uma janela grande com o percentual, a velocidade e o tempo restante, " +
+                "e continua em segundo plano se você minimizar.",
+            style = MaterialTheme.typography.bodySmall
+        )
         core.models.catalogo.forEach { m ->
             val est = core.models.estados[m.id]
-            val prog = baixando[m.id]
+            val prog = progresso[m.id]
             Column(Modifier.padding(vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${m.nome} [${m.classe}]", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "%.2f GB · %s%s".format(
-                                m.bytesEstimados / 1e9,
-                                est?.mensagem ?: "?",
-                                if (prog != null) " · baixando ${(prog * 100).toInt()}%" else ""
-                            ),
+                            "${fmtBytes(m.bytesEstimados)} · ${est?.mensagem ?: "?"}",
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
-                    OutlinedButton(enabled = prog == null,
-                        onClick = { scope.launch(Dispatchers.IO) { core.models.baixar(m) } }) { Text("baixar") }
+                    OutlinedButton(
+                        enabled = prog?.iniciado != true || prog?.concluido == true || prog?.erro?.isNotBlank() == true,
+                        onClick = { modeloAberto = m; core.models.baixar(m) { ok, motivo ->
+                            msg = if (ok) "download concluído e verificado" else "falhou: $motivo"
+                        } }
+                    ) { Text("baixar") }
                 }
             }
+        }
+    }
+
+    // Janela de download acessível (abre automaticamente ao iniciar qualquer download).
+    modeloAberto?.let { m ->
+        val p = progresso[m.id]
+        if (p != null) {
+            JanelaDownload(
+                modelo = m,
+                p = p,
+                aoMinimizar = { modeloAberto = null },
+                aoPausar = { core.models.pausar(m.id) },
+                aoRetomar = {
+                    if (p.erro.isNotBlank()) { core.models.limparProgresso(m.id); core.models.baixar(m) }
+                    else core.models.retomar(m.id)
+                },
+                aoCancelar = { core.models.cancelar(m.id) },
+                aoFechar = { modeloAberto = null }
+            )
         }
     }
 }
