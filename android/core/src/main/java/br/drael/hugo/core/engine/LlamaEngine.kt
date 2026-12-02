@@ -20,12 +20,12 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
     override fun pronto(): Boolean = disponivel() && Native.nativoPronto()
     override fun disponivel(): Boolean = Native.libPronta()
 
-    override fun completar(prompt: String, contexto: List<String>, onChunk: (String) -> Unit): String {
+    override fun completar(prompt: String, contexto: List<String>, maxTokens: Int, onChunk: (String) -> Unit): String {
         require(pronto()) { "modelo não carregado" }
         val ctxStr = contexto.joinToString("\n")
         val sb = StringBuilder()
-        Native.nativoCompletar(prompt, ctxStr, 1024) { t -> sb.append(t); onChunk(t) }
-        return if (sb.isEmpty()) "(motor local não respondeu neste build)" else sb.toString()
+        Native.nativoCompletar(prompt, ctxStr, maxTokens) { t -> sb.append(t); onChunk(t) }
+        return sb.toString()
     }
 
     /** Interrompe a geração em andamento (botão Parar). */

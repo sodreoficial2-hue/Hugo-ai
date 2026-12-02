@@ -31,7 +31,10 @@ data class Progresso(
     val pausado: Boolean = false,
     val cancelado: Boolean = false,
     val concluido: Boolean = false,
-    val erro: String = ""
+    val erro: String = "",
+    /** Etapa de preparação/ativação após o download (vazio = não iniciada). */
+    val etapa: String = "",
+    val ativado: Boolean = false
 ) {
     val fracao: Double get() = if (bytesTotais <= 0) 0.0 else (bytesFeitos.toDouble() / bytesTotais).coerceIn(0.0, 1.0)
     val percentual: Int get() = (fracao * 100).toInt()
@@ -243,19 +246,112 @@ class ModelManager(private val ctx: Context) {
         if (!parcial.renameTo(alvo)) throw Exception("não foi possível gravar o arquivo")
     }
 
-    /** Garante um LLM local pronto: já carregado, ou carrega o primeiro baixado. */
+    /** Último motivo de falha de ativação, em linguagem compreensível. */
+    @Volatile var ultimoErro: String = ""
+
+    /**
+     * Garante um LLM local pronto: já carregado, ou carrega o primeiro baixado.
+     * Revarre o disco quando o estado em memória está vazio (app recém-aberto),
+     * testa a geração real e cai para um modelo mais leve se o maior falhar.
+     */
     fun motorProntoParaChat(): ModelDef? {
-        val e = engineRef ?: return null
-        if (!e.disponivel) return null
+        val e = engineRef ?: run { ultimoErro = "motor de inferência não inicializado"; return null }
+        if (!e.disponivel) {
+            ultimoErro = "a biblioteca nativa do motor não pôde ser carregada neste aparelho"
+            return null
+        }
+        if (_estado.value.isEmpty()) recalcular()
         val atual = carregadoAtual
         if (atual != null && e.pronto(atual)) return catalogo.firstOrNull { it.id == atual }
-        val candidatos = catalogo.filter { it.classe == ModelDef.Classe.LLM && estados[it.id]?.presente == true }
+
+        val candidatos = catalogo
+            .filter { it.classe == ModelDef.Classe.LLM && arquivo(it.id).length() > 0 }
+            .sortedByDescending { it.bytesEstimados }
+        if (candidatos.isEmpty()) {
+            ultimoErro = "nenhum modelo de conversação encontrado no armazenamento"
+            return null
+        }
         for (m in candidatos) {
             if (e.carregar(m.id, arquivo(m.id).absolutePath)) {
                 _carregadoAtual.value = m.id
-                return m
+                if (testeFuncional()) { ultimoErro = ""; return m }
+                e.descarregar()
+                _carregadoAtual.value = null
+                ultimoErro = "${m.nome} carregou, mas não conseguiu gerar texto"
+            } else {
+                ultimoErro = "${m.nome} não pôde ser carregado (memória insuficiente ou arquivo incompatível)"
             }
         }
         return null
+    }
+
+    /** Teste funcional mínimo: o motor precisa produzir ao menos um caractere. */
+    private fun testeFuncional(): Boolean = try {
+        val sb = StringBuilder()
+        engineRef?.completar("Responda apenas: ok", emptyList(), maxTokens = 24) { sb.append(it) }
+        sb.isNotBlank()
+    } catch (e: Throwable) { false }
+
+    /**
+     * Prepara e ativa um modelo já baixado, sem exigir nada do usuário.
+     * Emite cada etapa para a janela acessível.
+     */
+    fun prepararEAtivar(id: String, aoEtapa: (String) -> Unit = {}): Boolean {
+        val m = catalogo.firstOrNull { it.id == id } ?: return false
+        fun etapa(t: String) {
+            val base = _progresso.value[id] ?: Progresso(id, m.nome, iniciado = true, concluido = true)
+            _progresso.value = _progresso.value + (id to base.copy(etapa = t))
+            aoEtapa(t)
+        }
+        etapa("Verificando integridade do arquivo")
+        val f = arquivo(id)
+        if (!f.exists() || f.length() == 0L) { ultimoErro = "arquivo ausente"; return false }
+        if (m.bytesEstimados > 0 && f.length() < m.bytesEstimados / 2) {
+            ultimoErro = "arquivo incompleto"; return false
+        }
+        aoEtapa("Registrando o modelo")
+        recalcular()
+        if (m.classe != ModelDef.Classe.LLM) {
+            // STT/EMBED: registrado; o motor correspondente consome sob demanda.
+            aoEtapa("Modelo registrado para ${m.classe.name}")
+            return true
+        }
+        aoEtapa("Preparando a inteligência artificial")
+        val e = engineRef ?: return false
+        aoEtapa("Configurando o motor de processamento")
+        if (!e.carregar(m.id, f.absolutePath)) {
+            ultimoErro = "o motor não conseguiu carregar ${m.nome}"
+            aoEtapa("Falha ao carregar o modelo")
+            return false
+        }
+        _carregadoAtual.value = m.id
+        aoEtapa("Realizando teste de funcionamento")
+        if (!testeFuncional()) {
+            e.descarregar(); _carregadoAtual.value = null
+            ultimoErro = "${m.nome} não gerou texto no teste"
+            aoEtapa("O teste de funcionamento falhou")
+            return false
+        }
+        aoEtapa("Inteligência artificial pronta para utilização")
+        ultimoErro = ""
+        return true
+    }
+
+    init {
+        // Ao abrir o app, reconhece o que já está no disco — sem ação do usuário.
+        try { migrarArquivos(); recalcular() } catch (_: Throwable) {}
+    }
+
+    /** Corrige nomes/extensões divergentes de downloads antigos (ex.: .gguf.bin). */
+    private fun migrarArquivos() {
+        val arquivos = dirModels.listFiles() ?: return
+        for (m in catalogo) {
+            val alvo = arquivo(m.id)
+            if (alvo.exists() && alvo.length() > 0) continue
+            val candidato = arquivos.firstOrNull { f ->
+                f.name.startsWith(m.id) && !f.name.endsWith(".part") && f.length() > 0
+            } ?: continue
+            candidato.renameTo(alvo)
+        }
     }
 }

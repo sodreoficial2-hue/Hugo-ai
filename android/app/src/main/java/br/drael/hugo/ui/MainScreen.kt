@@ -641,6 +641,10 @@ fun ConfigPane(core: HugoCore, settings: SettingsStore) {
                         enabled = prog?.iniciado != true || prog?.concluido == true || prog?.erro?.isNotBlank() == true,
                         onClick = { modeloAberto = m; core.models.baixar(m) { ok, motivo ->
                             msg = if (ok) "download concluído e verificado" else "falhou: $motivo"
+                            if (ok) {
+                                // Ativa automaticamente, sem exigir nada do usuário.
+                                core.models.prepararEAtivar(m.id)
+                            }
                         } }
                     ) { Text("baixar") }
                 }

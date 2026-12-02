@@ -75,12 +75,15 @@ fun JanelaDownload(
     val destaque = Color(0xFFFFEB3B)
 
     val situacao = when {
-        p.concluido -> "Download concluído com sucesso. O modelo foi verificado e está pronto para uso."
+        p.ativado -> "Sua inteligência artificial está instalada, configurada e pronta para utilização."
+        p.etapa.isNotBlank() -> p.etapa
+        p.concluido -> "Download concluído e verificado. Preparando a inteligência artificial."
         p.erro.isNotBlank() -> "Download interrompido. Motivo: ${p.erro}."
         p.pausado -> "Download pausado."
         p.iniciado -> "Download em andamento."
         else -> "Preparando o download."
     }
+    val emPreparacao = p.etapa.isNotBlank() || p.ativado
 
     Dialog(
         onDismissRequest = aoMinimizar,
@@ -114,51 +117,69 @@ fun JanelaDownload(
                 )
                 Text(situacao, color = texto, fontSize = 18.sp)
 
-                Text(
-                    "${p.percentual}%",
-                    color = destaque,
-                    fontSize = 64.sp,
-                    fontWeight = FontWeight.Black,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = "${p.percentual} por cento concluído" }
-                )
+                if (!emPreparacao) {
+                    Text(
+                        "${p.percentual}%",
+                        color = destaque,
+                        fontSize = 64.sp,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "${p.percentual} por cento concluído" }
+                    )
 
-                LinearProgressIndicator(
-                    progress = { p.fracao.toFloat() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(20.dp)
-                        .semantics { contentDescription = "Barra de progresso: ${p.percentual} por cento" },
-                    color = destaque,
-                    trackColor = Color(0xFF333333)
-                )
+                    LinearProgressIndicator(
+                        progress = { p.fracao.toFloat() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(20.dp)
+                            .semantics { contentDescription = "Barra de progresso: ${p.percentual} por cento" },
+                        color = destaque,
+                        trackColor = Color(0xFF333333)
+                    )
 
-                Text(
-                    "${fmtBytes(p.bytesFeitos)} de ${fmtBytes(p.bytesTotais)}",
-                    color = texto,
-                    fontSize = 18.sp
-                )
-                Text(
-                    "Velocidade: ${fmtVelocidade(p.velocidadeBps)}",
-                    color = texto,
-                    fontSize = 18.sp
-                )
-                Text(
-                    "Tempo restante: ${fmtTempo(p.segundosRestantes)}",
-                    color = texto,
-                    fontSize = 18.sp
-                )
+                    Text(
+                        "${fmtBytes(p.bytesFeitos)} de ${fmtBytes(p.bytesTotais)}",
+                        color = texto,
+                        fontSize = 18.sp
+                    )
+                    Text(
+                        "Velocidade: ${fmtVelocidade(p.velocidadeBps)}",
+                        color = texto,
+                        fontSize = 18.sp
+                    )
+                    Text(
+                        "Tempo restante: ${fmtTempo(p.segundosRestantes)}",
+                        color = texto,
+                        fontSize = 18.sp
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(20.dp)
+                            .semantics { contentDescription = "Preparando a inteligência artificial" },
+                        color = destaque,
+                        trackColor = Color(0xFF333333)
+                    )
+                    Text("100% baixado", color = destaque, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                }
 
                 Spacer(Modifier.height(4.dp))
 
-                if (p.concluido) {
+                if (p.ativado) {
                     Button(
                         onClick = aoFechar,
                         modifier = Modifier.fillMaxWidth().height(64.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = destaque, contentColor = Color.Black)
                     ) { Text("Concluir", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                } else if (emPreparacao) {
+                    // Preparação em curso: sem percentual fictício, sem botões de pausa.
+                    OutlinedButton(
+                        onClick = aoMinimizar,
+                        modifier = Modifier.fillMaxWidth().height(60.dp)
+                    ) { Text("Minimizar e continuar usando", color = texto, fontSize = 18.sp) }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (p.pausado) {

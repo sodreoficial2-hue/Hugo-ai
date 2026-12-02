@@ -71,12 +71,15 @@ class ChatFlow(private val core: HugoCore) {
                     return@launch
                 }
 
-                // 3) Nenhum motor disponível — orientação clara, sem fingir resposta.
+                // 3) Nenhum motor disponível — diagnóstico real, sem fingir resposta.
+                val motivo = core.models.ultimoErro
                 responder(
-                    "Ainda não há um modelo de IA disponível neste aparelho.\n\n" +
-                        "Configure uma das opções em Configurações > Modelos e IA:\n" +
-                        "• Provedor remoto: informe o endereço do serviço, a chave da API e o modelo (ex.: OpenAI, OpenRouter, servidor próprio).\n" +
-                        "• Modelo local: baixe um modelo GGUF (exige o motor nativo compilado nesta versão).",
+                    "Não consegui ativar uma inteligência artificial neste aparelho.\n\n" +
+                        (if (motivo.isNotBlank()) "Motivo técnico: $motivo\n\n" else "") +
+                        "O que você pode fazer:\n" +
+                        "• Em Configurações > Modelos, baixe um modelo de conversação (Qwen3 1.7B é o mais leve).\n" +
+                        "• Ou configure um provedor remoto em Configurações > Modelos e IA.\n\n" +
+                        "O aplicativo tenta ativar automaticamente qualquer modelo já baixado.",
                     erro = true
                 )
             } catch (e: Exception) {

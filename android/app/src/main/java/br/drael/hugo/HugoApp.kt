@@ -19,5 +19,7 @@ class HugoApp : Application() {
         appScope.launch { core.probe.coletarERegistrar() }
         // Retomada de jobs interrompidos (queda de energia/reinicialização).
         appScope.launch { core.jobs.retomarAbertos() }
+        // Reconhecimento automático dos modelos já baixados (sem exigir ação do usuário).
+        appScope.launch { core.models.recalcular() }
     }
 }

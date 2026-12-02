@@ -7,7 +7,7 @@ interface InferenceEngine {
     fun descarregar()
     fun pronto(): Boolean
     fun disponivel(): Boolean
-    fun completar(prompt: String, contexto: List<String>, onChunk: (String) -> Unit): String
+    fun completar(prompt: String, contexto: List<String>, maxTokens: Int = 1024, onChunk: (String) -> Unit): String
 }
 
 /** Registro de backends; modelos carregados/descarregados dinamicamente sob demanda. */
@@ -17,7 +17,7 @@ class EngineRegistry(private val models: br.drael.hugo.core.models.ModelManager)
     fun pronto(idModelo: String) = llama.pronto() && models.carregadoAtual == idModelo
     fun carregar(idModelo: String, caminho: String) = llama.carregar(caminho)
     fun descarregar() = llama.descarregar()
-    fun completar(prompt: String, contexto: List<String>, onChunk: (String) -> Unit): String =
-        llama.completar(prompt, contexto, onChunk)
+    fun completar(prompt: String, contexto: List<String>, maxTokens: Int = 1024, onChunk: (String) -> Unit): String =
+        llama.completar(prompt, contexto, maxTokens, onChunk)
     fun cancelar() = llama.cancelar()
 }
