@@ -1,17 +1,13 @@
 package br.drael.hugo.diag
 
-import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
 
-/**
- * Diagnóstico de encerramentos inesperados.
- *
- * O Android mata o processo por falta de memória (OOM) ou por falha nativa (SIGSEGV),
- * e nesses casos o app "some" da tela sem mostrar erro. O ApplicationExitInfo permite
- * descobrir a causa real na próxima abertura.
- */
 object Diagnostico {
 
     private const val ARQ = "diag_ultima_saida.txt"
@@ -82,6 +78,29 @@ object Diagnostico {
     fun limpar(ctx: Context) {
         File(ctx.filesDir, ARQ).delete()
     }
-}
 
-private typealias ApplicationExitInfo = android.app.ApplicationExitInfo
+    /** Registra uma falha nova com tipo, mensagem e stack trace completos.
+     *  Salva em filesDir/ultima_falha.txt e no logcat.
+     */
+    fun registrarFalha(origem: String, throwable: Throwable) {
+        val sb = StringWriter()
+        val pw = PrintWriter(sb)
+        pw.println("=== Falha em: $origem ===")
+        pw.println("Tipo: ${throwable::javaClass.name}")
+        pw.println("Mensagem: ${throwable.message}")
+        pw.println("Thread: ${Thread.currentThread().name}")
+        pw.println("Build: ${Build.VERSION.SDK_INT} (${Build.MODEL})")
+        pw.println("========================================")
+        throwable.printStackTrace(pw)
+        pw.flush()
+        val log = sb.toString()
+
+        try {
+            val f = File(ctx.filesDir, "ultima_falha.txt")
+            f.writeText(log)
+            Log.e("HugoDiagnostico", log)
+        } catch (e: Exception) {
+            Log.e("HugoDiagnostico", "Falha ao salvar diagnóstico", e)
+        }
+    }
+}

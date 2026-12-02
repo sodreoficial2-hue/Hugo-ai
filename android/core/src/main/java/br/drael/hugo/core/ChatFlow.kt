@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.PrintWriter
+import java.io.StringWriter
 
 data class Mensagem(
     val texto: String,
@@ -50,7 +52,7 @@ class ChatFlow(private val core: HugoCore) {
                 // 1) Motor local (llama.cpp) — prioridade quando pronto.
                 val motor = core.models.motorProntoParaChat()
                 if (motor != null) {
-                    val resposta = core.engines.completar(texto, contexto) {}
+                    val resposta = core.engines.completar(texto, contexto) { }
                     responder(resposta)
                     core.memory.auditoria.gravar("chat", "local (${decisao.alvo}) · ${motor.id}")
                     return@launch
@@ -83,7 +85,10 @@ class ChatFlow(private val core: HugoCore) {
                     erro = true
                 )
             } catch (e: Throwable) {
-                responder("[falha: ${e.message}]", erro = true)
+                // Registra a exceção completa para diagnóstico
+                Diagnostico.registrarFalha("chat.enviar", e)
+                // Mostra mensagem acessível ao usuário
+                responder("[falha: ${if (e.message != null) e.message else "erro desconhecido"}]", erro = true)
             } finally {
                 _ocupado.value = false
             }
@@ -94,3 +99,5 @@ class ChatFlow(private val core: HugoCore) {
         _mensagens.value = _mensagens.value + Mensagem(t, erro = erro)
     }
 }
+
+[Earlier new_content for android/core/src/main/java/br/drael/hugo/core/ChatFlow.kt (1077 chars, already written to disk). The module surface below may not show every signature you need — re-read with read_file before editing this file again, OR before importing/calling anything from it in another file. Do not recreate it from scratch and do not guess a function's parameters from memory.]
