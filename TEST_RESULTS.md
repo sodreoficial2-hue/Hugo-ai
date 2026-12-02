@@ -1,5 +1,13 @@
 # Resultados de testes
 
+## Validação da Release v0.1.5 — PASS (CI #33)
+
+[E] Build Android OK (arm64-v8a, debug); assinatura apksigner OK; badging versionName=0.1.5 OK.
+[E] Teste de fumaça Android 16 (API 36): instalação da base v0.1.4 → atualização para v0.1.5 →
+    abertura (Status: ok) → navegação pela gaveta até o módulo Programação → sem crash/ANR. PASS.
+[E] Job `native` (compilação llama.cpp + Vulkan via NDK/CMake/JNI) em andamento no CI — pendente.
+[G] Teste físico no Realme GT3 pendente. SHA-256 do APK: 8972321e6b430ef187cddce5300821c65137c9b6949c4db39a9fcd0783e0c79b.
+
 ## Validação da Release v0.1.4 — PASS (CI #30)
 
 [E] Build Android OK (arm64-v8a, debug); assinatura apksigner OK; badging versionName=0.1.4 OK.

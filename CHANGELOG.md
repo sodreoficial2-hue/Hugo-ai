@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.5] — publicada e validada (2026-12-02)
+### Feito
+- Rede de provedores de IA gratuitos (Motor 2): ProviderRegistry com catálogo de 9 provedores
+  conhecidos (OpenRouter, Groq, SambaNova, Cerebras, NVIDIA NIM, Mistral, Together, Fireworks,
+  Cloudflare) e failover automático — tenta cada provedor configurado em ordem e passa ao próximo
+  em falha/limite/indisponibilidade. Política de custo zero: só usa provedores ativados pelo usuário.
+- ChatFlow agora usa a rede de provedores (fallback para o provedor único legado). RemoteProvider
+  refatorado com chamada HTTP reutilizável por provedor.
+- CI: novo job `native` valida a compilação do motor offline (llama.cpp + Vulkan via NDK/CMake/JNI)
+  sem bloquear a Release.
+### Validação
+- CI #33: build OK, assinatura OK (identidade permanente), teste de atualização sobre a v0.1.4 +
+  abertura + navegação no Android 16 (API 36). Release v0.1.5 publicada com APK assinado + sha256.
+- Job `native` (compilação llama.cpp) em andamento no CI — resultado pendente.
+### Pendente
+- Teste físico no Realme GT3; motor llama.cpp nativo ainda não embutido no APK (validação de build em curso).
+
 ## [0.1.4] — publicada e validada (2026-12-01)
 ### Feito
 - Ajuste solicitado no campo de composição do Chat (estilo ChatGPT): campo de digitação acima dos

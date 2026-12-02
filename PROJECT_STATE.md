@@ -1,6 +1,6 @@
 # Estado do projeto — resumo para retomada
 
-## v0.1.4 — PUBLICADA e VALIDADA (2026-12-01)
+## v0.1.5 — PUBLICADA e VALIDADA (2026-12-02)
 
 - Interface reorganizada (etapa 1): modo Chat no padrão ChatGPT, navegação por gaveta acessível,
   temas claro/escuro + alto contraste, escala de texto e tamanho dos elementos ajustáveis.
@@ -14,8 +14,11 @@
 - Ajuste de UI (v0.1.4): campo de digitação estilo ChatGPT (campo acima dos botões, cantos
   arredondados, largura total, crescimento vertical, imePadding). CI #30 PASS (atualização sobre a
   v0.1.3 + abertura + navegação no Android 16).
-- Link APK: https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.4/Hugo-AI-v0.1.4.apk
-- Pendente: teste físico no Realme GT3; motor llama.cpp nativo (etapa 3) ainda desativado no APK.
+- Rede de provedores gratuitos (v0.1.5): ProviderRegistry com catálogo de 9 provedores + failover
+  automático. ChatFlow usa a rede. CI #33 PASS (atualização sobre a v0.1.4 + abertura + navegação
+  no Android 16). Job `native` valida o build do llama.cpp (em andamento).
+- Link APK: https://github.com/sodreoficial2-hue/Hugo-ai/releases/download/v0.1.5/Hugo-AI-v0.1.5.apk
+- Pendente: teste físico no Realme GT3; motor llama.cpp nativo ainda não embutido no APK (validação de build em curso).
 
 ## v0.1.1 disponível para instalação
 
