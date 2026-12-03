@@ -1,5 +1,22 @@
 # Estado do projeto — resumo para retomada
 
+## v0.1.14 — PUBLICADA e VERIFICADA (2026-12-03)
+- **Release:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.14
+- APK: 68.316.904 bytes · sha256 `a62435ef2e59c42fb0c6357d48379d12ba34d5cfc9f048c1161436bc608a207b`
+- CI #48 PASS.
+- **Estado confirmado no aparelho (v0.1.13):** o app **parou de encerrar**, a ponte JNI responde
+  (`jni=OK`) e o APK traz **llama.cpp real** (`Motor embutido: llama.cpp embutido`). O que faltava
+  era o **modelo**: `Modelo selecionado: nenhum` / `local indisponível`.
+- **Causa:** `motorProntoParaChat()` só aceitava arquivo com o nome exato do catálogo dentro de
+  `filesDir/modelos`. Qualquer modelo baixado por versão anterior, renomeado ou em outra pasta
+  ficava invisível.
+- **Correção (v0.1.14):** `varrerArquivosLocais()` percorre `filesDir/modelos`, `filesDir/models`,
+  a pasta externa do app (+`modelos`/`models`) e `Downloads`; adota qualquer `.gguf` como LLM e
+  `.bin` como STT; `todos` = catálogo + descobertos; `arquivo()` respeita o caminho real.
+  Nada é movido, apagado ou baixado na varredura.
+- **Diagnóstico agora lista** cada pasta verificada e cada modelo achado com tamanho em MB —
+  é a evidência que faltava para saber onde os arquivos estão.
+
 ## v0.1.13 — PUBLICADA e VERIFICADA (2026-12-03)
 - **Release:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.13
 - APK: 68.300.520 bytes · sha256 `0a466839e1d18af387012b1638b733f394e776d8d9f99706a57584802478fe99`
