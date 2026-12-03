@@ -111,5 +111,3 @@ class ChatFlow(private val core: HugoCore) {
         _mensagens.value = _mensagens.value + Mensagem(t, erro = erro)
     }
 }
-
-[Earlier new_content for android/core/src/main/java/br/drael/hugo/core/ChatFlow.kt (1077 chars, already written to disk). The module surface below may not show every signature you need — re-read with read_file before editing this file again, OR before importing/calling anything from it in another file. Do not recreate it from scratch and do not guess a function's parameters from memory.]
