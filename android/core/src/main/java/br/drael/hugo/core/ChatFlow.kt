@@ -75,7 +75,7 @@ class ChatFlow(private val core: HugoCore) {
                         try {
                             if (interrompido) return@launch
                             val inicioGeracao = SystemClock.elapsedRealtime()
-                            val resposta = core.engines.completar(texto, contexto, rota.limite) { parte ->
+                            fun receber(parte: String) {
                                 if (interrompido) core.engines.cancelar()
                                 buffer.append(parte)
                                 val agora = SystemClock.elapsedRealtime()
@@ -88,11 +88,31 @@ class ChatFlow(private val core: HugoCore) {
                                     ultimo = agora
                                 }
                             }
+                            fun gerar(pedido: String, memoria: List<String>, limite: Int): Int {
+                                core.engines.completar(pedido, memoria, limite, ::receber)
+                                return Regex("""\btokens=(\d+)""").find(core.engines.ultimoErro)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            }
+                            var tokens = gerar(texto, contexto, rota.limite)
+                            val primeiroFim = core.engines.ultimoErro
+                            var continuou = false
+                            if (!interrompido && ListaPendente.detectar(buffer.toString(), primeiroFim)) {
+                                val anterior = buffer.toString().trimEnd()
+                                val pedido = """Pedido original: ${texto.takeLast(1200)}
+                                    |Trecho já exibido: ${anterior.takeLast(800)}
+                                    |Escreva agora os itens prometidos para o pedido original. Comece pelo primeiro item, sem repetir a introdução. Seja breve.""".trimMargin()
+                                if (!interrompido) {
+                                    buffer.append("\n\n")
+                                    tokens += gerar(pedido, emptyList(), rota.limite)
+                                    continuou = true
+                                }
+                            }
+                            val resposta = buffer.toString().trimEnd()
+                            val motivo = Regex("""\bfim=(\S+)""").find(core.engines.ultimoErro)?.groupValues?.get(1) ?: "?"
                             val fim = SystemClock.elapsedRealtime()
-                            val tokens = Regex("""\btokens=(\d+)""").find(core.engines.ultimoErro)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            
                             val taxa = 1000.0 * tokens / (fim - inicioGeracao).coerceAtLeast(1)
-                            metrica.value = "${m.nome} · primeiro texto ${if (primeiro == 0L) "—" else "${primeiro-inicio} ms"} · ${"%.1f".format(taxa)} tokens/s · total ${fim-inicio} ms"
-                            android.util.Log.i("HugoRota", "modelo=${m.id} tokens=$tokens interrompido=$interrompido")
+                            metrica.value = "${m.nome} · primeiro texto ${if (primeiro == 0L) "—" else "${primeiro-inicio} ms"} · ${"%.1f".format(taxa)} tokens/s · total ${fim-inicio} ms · fim: $motivo"
+                            android.util.Log.i("HugoRota", "modelo=${m.id} tokens=$tokens interrompido=$interrompido continuou=$continuou")
                             m to resposta
                         } finally { gerando = false }
                     }
