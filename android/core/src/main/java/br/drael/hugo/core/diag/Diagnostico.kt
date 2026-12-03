@@ -3,7 +3,6 @@ package br.drael.hugo.core.diag
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import java.io.File
@@ -42,17 +41,16 @@ object Diagnostico {
     private fun agora(): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
-    private fun versao(ctx: Context): String = try {
-        val pm = ctx.packageManager
-        val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-            pm.getPackageInfo(ctx.packageName, PackageManager.PackageInfoFlags.of(0))
-        else @Suppress("DEPRECATION") pm.getPackageInfo(ctx.packageName, 0)
-        val nome = pi.versionName ?: "?"
-        val codigo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-            pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
-        "$nome (código $codigo)"
-    } catch (e: Throwable) {
-        "desconhecida"
+    private fun versao(ctx: Context): String {
+        return try {
+            val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            val nome = pi.versionName ?: "?"
+            val codigo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                pi.longVersionCode else pi.versionCode.toLong()
+            "$nome (código $codigo)"
+        } catch (e: Throwable) {
+            "desconhecida"
+        }
     }
 
     private fun memoriaLivreMb(ctx: Context): Long = try {
@@ -122,9 +120,6 @@ object Diagnostico {
                     "CRASH NATIVO (SIGSEGV/SIGABRT)"
                 ApplicationExitInfo.REASON_ANR ->
                     "SEM RESPOSTA (ANR) — travamento da thread principal"
-                ApplicationExitInfo.REASON_INITIALIZATION_FAILURE ->
-                    "FALHA DE INICIALIZAÇÃO"
-                ApplicationExitInfo.REASON_OTHER -> "encerramento por outro motivo"
                 else -> "encerramento inesperado (código ${info.reason})"
             }
             val texto = buildString {

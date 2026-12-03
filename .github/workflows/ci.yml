@@ -39,6 +39,16 @@ jobs:
           mkdir -p ci-logs
           set -o pipefail
           ./gradlew :app:assembleDebug :app:testDebugUnitTest :core:testDebugUnitTest --stacktrace 2>&1 | tee ci-logs/build.log
+      - name: Publica o erro exato de compilacao como anotacao
+        if: failure()
+        working-directory: android
+        run: |
+          # Erros do Kotlin comecam com "e: " (arquivo:linha:coluna).
+          grep -aE "^e: |^w: .*error|error: |FAILURE:|What went wrong|Caused by" ci-logs/build.log 2>/dev/null \
+            | head -60 \
+            | while IFS= read -r linha; do echo "::error::$linha"; done
+          echo "---- ultimas 80 linhas do build ----"
+          tail -80 ci-logs/build.log 2>/dev/null || true
       - name: Exige APK (falha se ausente)
         working-directory: android
         run: |
