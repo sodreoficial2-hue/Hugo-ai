@@ -24,4 +24,10 @@ class EngineRegistry(private val models: br.drael.hugo.core.models.ModelManager)
     fun completar(prompt: String, contexto: List<String>, maxTokens: Int = 1024, onChunk: (String) -> Unit): String =
         llama.completar(prompt, contexto, maxTokens, onChunk)
     fun cancelar() = llama.cancelar()
+
+    /** ABI da biblioteca nativa em uso (diagnóstico). */
+    fun abi(): String = llama.abi()
+
+    /** Motor real embutido ou stub (diagnóstico). */
+    fun versaoMotor(): String = llama.versaoMotor()
 }

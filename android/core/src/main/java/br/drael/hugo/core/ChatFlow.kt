@@ -84,6 +84,7 @@ class ChatFlow(private val core: HugoCore) {
 
                 // 3) Nenhum motor disponível — diagnóstico real, sem fingir resposta.
                 val motivo = core.models.ultimoErro
+                br.drael.hugo.core.diag.Diagnostico.motivoMotor = motivo
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "sem motor disponível"
                 responder(
                     "Não consegui ativar uma inteligência artificial neste aparelho.\n\n" +

@@ -20,7 +20,7 @@ diagnostics
 adb shell am force-stop "$pkg"
 adb shell input keyevent HOME
 adb shell wm dismiss-keyguard
-adb install -r Hugo-AI-v0.1.14.apk
+adb install -r Hugo-AI-v0.1.15.apk
 adb logcat -c
 adb shell am start -W -n "$component" | tee launch.log
 grep -F 'Status: ok' launch.log

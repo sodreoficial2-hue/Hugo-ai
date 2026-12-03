@@ -96,6 +96,30 @@ std::atomic<bool> g_cancelar{false};
 std::atomic<bool> g_backendPronto{false};
 std::string g_ultimoErro;
 
+// Captura o log do proprio llama.cpp. Sem isto o motivo real da recusa
+// ("unknown model architecture: qwen3", "failed to load model", ...) se perdia
+// e so sobrava uma mensagem generica na interface.
+std::mutex g_logMutex;
+std::string g_logMotor;
+
+void hugoLog(ggml_log_level, const char * texto, void *) {
+    if (!texto) return;
+    std::lock_guard<std::mutex> l(g_logMutex);
+    g_logMotor += texto;
+    if (g_logMotor.size() > 8000) g_logMotor.erase(0, g_logMotor.size() - 8000);
+}
+
+/** Ultima linha nao vazia do log do motor (motivo concreto da falha). */
+std::string ultimaMensagemMotor() {
+    std::lock_guard<std::mutex> l(g_logMutex);
+    std::string s = g_logMotor;
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+    const size_t p = s.find_last_of('\n');
+    if (p != std::string::npos) s = s.substr(p + 1);
+    if (s.size() > 300) s = s.substr(0, 300);
+    return s;
+}
+
 void definirErro(const std::string & e) {
     g_ultimoErro = e;
     LOGE("%s", e.c_str());
@@ -141,15 +165,23 @@ jlong implCarregar(JNIEnv * env, jclass, jstring caminho, jint nctx) {
         liberarSemLock();
 
         if (!g_backendPronto.exchange(true)) {
+            llama_log_set(hugoLog, nullptr);
             llama_backend_init();
             LOGI("backend llama.cpp inicializado");
         }
+        { std::lock_guard<std::mutex> l(g_logMutex); g_logMotor.clear(); }
 
         llama_model_params mp = llama_model_default_params();
         mp.n_gpu_layers = 0; // CPU-first: maxima estabilidade no Android.
         LOGI("carregando modelo: %s (nctx=%d)", p.c_str(), (int) nctx);
         g_model = llama_model_load_from_file(p.c_str(), mp);
-        if (!g_model) { definirErro("llama.cpp recusou o modelo (arquitetura nao suportada ou arquivo invalido)"); return -1; }
+        if (!g_model) {
+            const std::string d = ultimaMensagemMotor();
+            definirErro(d.empty()
+                ? "llama.cpp recusou o modelo (arquitetura nao suportada ou arquivo invalido)"
+                : d);
+            return -1;
+        }
 
         llama_context_params cp = llama_context_default_params();
         cp.n_ctx = nctx > 0 ? (uint32_t) nctx : 2048u;
@@ -159,8 +191,11 @@ jlong implCarregar(JNIEnv * env, jclass, jstring caminho, jint nctx) {
 
         g_ctx = llama_init_from_model(g_model, cp);
         if (!g_ctx) {
+            const std::string d = ultimaMensagemMotor();
             liberarSemLock();
-            definirErro("contexto nao pode ser criado (memoria insuficiente para o contexto pedido)");
+            definirErro(d.empty()
+                ? "contexto nao pode ser criado (memoria insuficiente para o contexto pedido)"
+                : d);
             return -2;
         }
         LOGI("modelo carregado com sucesso (nctx=%u, threads=%d)", cp.n_ctx, cp.n_threads);

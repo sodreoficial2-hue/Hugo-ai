@@ -40,8 +40,9 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
                 contextoAtual = nctx
                 return true
             }
-            // -3 = arquivo inválido: não adianta tentar outro contexto.
-            if (codigo == -3L) return false
+            // -3 = arquivo inválido; -1 = modelo recusado pelo llama.cpp.
+            // Em ambos nenhum contexto menor resolve, e recarregar 1,2 GB é lento.
+            if (codigo == -3L || codigo == -1L) return false
         }
         return false
     }

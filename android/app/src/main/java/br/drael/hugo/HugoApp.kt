@@ -2,6 +2,7 @@ package br.drael.hugo
 
 import android.app.Application
 import br.drael.hugo.core.HugoCore
+import br.drael.hugo.core.diag.AutotesteInferencia
 import br.drael.hugo.core.diag.AutotesteJni
 import br.drael.hugo.core.diag.Diagnostico
 import kotlinx.coroutines.CoroutineScope
@@ -42,5 +43,8 @@ class HugoApp : Application() {
         // Autoteste da ponte JNI: invoca os métodos nativos de verdade e registra
         // `HUGO_SELFTEST jni=OK` no logcat. O CI exige esse marcador antes de publicar.
         appScope.launch { AutotesteJni.executar() }
+        // Autoteste REAL de inferência com o modelo já baixado (uma vez por versão).
+        // Registra cada etapa e o motivo exato de qualquer falha.
+        appScope.launch { AutotesteInferencia.executarSeNecessario(core) }
     }
 }

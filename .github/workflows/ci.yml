@@ -96,7 +96,7 @@ jobs:
       - name: Sube artefato APK
         uses: actions/upload-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.14
+          name: hugo-ai-debug-v0.1.15
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -107,7 +107,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.14
+          name: hugo-ai-debug-v0.1.15
       - name: Confere lib nativa no APK
         run: |
           mkdir -p apk && unzip -o -q app-debug.apk -d apk
@@ -129,7 +129,7 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.14]'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.15]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
@@ -137,7 +137,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.14
+          name: hugo-ai-debug-v0.1.15
       - name: Assina com a identidade permanente do projeto
         env:
           SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
@@ -150,21 +150,21 @@ jobs:
           jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
           jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
           unset SIGNING
-          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.14.apk app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.14.apk
-          unzip -tq Hugo-AI-v0.1.14.apk
-          "$tools/aapt" dump badging Hugo-AI-v0.1.14.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.14'" "$work/badging"
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.15.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.15.apk
+          unzip -tq Hugo-AI-v0.1.15.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.15.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.15'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Hugo-AI-v0.1.14.apk") as apk:
+          with ZipFile("Hugo-AI-v0.1.15.apk") as apk:
               libs = [p for p in apk.namelist() if p.startswith("lib/arm64-v8a/")]
               print("libs nativas:", libs)
               assert any("libhugo_native.so" in p for p in libs), "libhugo_native.so ausente"
           PY
-          sha256sum Hugo-AI-v0.1.14.apk | tee Hugo-AI-v0.1.14.apk.sha256
+          sha256sum Hugo-AI-v0.1.15.apk | tee Hugo-AI-v0.1.15.apk.sha256
       - name: Prepara teste de atualização (base v0.1.2)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -193,6 +193,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.14 Hugo-AI-v0.1.14.apk Hugo-AI-v0.1.14.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.14" --notes "RECONHECIMENTO AUTOMATICO DOS MODELOS JA BAIXADOS: o motor nao era ativado porque o app so procurava arquivos com o nome exato do catalogo dentro de filesDir/modelos. Modelos baixados por versoes anteriores, renomeados ou em outra pasta ficavam invisiveis ('nenhum modelo de conversacao encontrado'). Agora o app varre filesDir/modelos, filesDir/models, a pasta externa do app (e subpastas modelos/models) e a pasta Downloads, adota qualquer .gguf como modelo de conversa e qualquer .bin como voz, e carrega o mais leve primeiro. Nada e movido, apagado ou baixado nessa varredura. O diagnostico passou a listar cada pasta verificada e cada modelo encontrado com tamanho em MB, para identificar exatamente onde os arquivos estao. Versao intermediaria: a inferencia real ainda precisa de comprovacao no aparelho." 
-          gh release download v0.1.14 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
-          cmp Hugo-AI-v0.1.14.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.14.apk"
+          gh release create v0.1.15 Hugo-AI-v0.1.15.apk Hugo-AI-v0.1.15.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.15" --notes "MOTIVO REAL DA RECUSA DO MODELO AGORA E VISIVEL: o app dizia apenas 'sem motor disponivel' porque a mensagem do proprio llama.cpp era descartada. Agora o log do llama.cpp e capturado e a ultima mensagem dele (arquitetura nao suportada, falha ao ler o GGUF, memoria insuficiente) aparece na resposta do Chat e no diagnostico, no campo 'Motivo do motor'. AUTOTESTE REAL DE INFERENCIA NO APARELHO: uma vez por versao o app carrega o modelo de conversa mais leve ja baixado, gera texto de verdade e grava cada etapa com tempo em autoteste_inferencia.txt, exibido no diagnostico como 'Autoteste de inferencia'. Se nenhum token for produzido o resultado e FALHA com o motivo, nunca um 'ok' simulado. O diagnostico tambem mostra 'tentando: modelo' durante a carga, em vez de 'Modelo selecionado: nenhum'. O carregamento nao repete mais 3 contextos quando o arquivo e recusado. Motor: llama.cpp v1.0.0 (suporta Qwen3), CPU, contexto conservador. Versao intermediaria: a geracao real no aparelho ainda precisa ser confirmada pelo autoteste." 
+          gh release download v0.1.15 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.15.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.15.apk"

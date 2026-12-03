@@ -34,6 +34,8 @@ object Diagnostico {
 
     /** Modelo em uso no momento da falha. */
     @Volatile var modeloSelecionado: String = "nenhum"
+    /** Motivo concreto devolvido pelo motor (mensagem do proprio llama.cpp). */
+    @Volatile var motivoMotor: String = ""
 
     /** Etapa de processamento em andamento. */
     @Volatile var etapaAtual: String = "ocioso"
@@ -229,6 +231,8 @@ object Diagnostico {
             if (erroMotor.isNotBlank()) appendLine("Último erro do motor: $erroMotor")
         }
         appendLine("Autoteste JNI: ${AutotesteJni.ultimoResultado}")
+        appendLine("Autoteste de inferência: ${AutotesteInferencia.ultimoResultado}")
+        if (motivoMotor.isNotBlank()) appendLine("Motivo do motor: $motivoMotor")
 
         appendLine()
         appendLine("--- MODELOS NO APARELHO ---")

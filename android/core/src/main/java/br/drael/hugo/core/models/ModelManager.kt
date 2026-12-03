@@ -147,6 +147,9 @@ class ModelManager(private val ctx: Context) {
 
     fun setEngines(e: br.drael.hugo.core.engine.EngineRegistry) { engineRef = e }
 
+    /** Registra que o motor nativo já tem este modelo carregado (reaproveita o pré-carregamento). */
+    fun marcarCarregado(id: String?) { _carregadoAtual.value = id }
+
     fun recalcular() {
         _estado.value = todos.associate { m ->
             val f = arquivo(m.id)
@@ -337,6 +340,8 @@ class ModelManager(private val ctx: Context) {
             return null
         }
         for (m in candidatos) {
+            br.drael.hugo.core.diag.Diagnostico.modeloSelecionado = "tentando: ${m.nome}"
+            br.drael.hugo.core.diag.Diagnostico.estadoMotor = "carregando ${m.id}"
             if (e.carregar(m.id, arquivo(m.id).absolutePath)) {
                 _carregadoAtual.value = m.id
                 if (testeFuncional()) { ultimoErro = ""; return m }
