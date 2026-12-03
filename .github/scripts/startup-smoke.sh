@@ -26,7 +26,14 @@ for size in 1.7 4; do
   name="Qwen3-${size}B"
   dest="qwen3-${size/./-}b-q4_k_m.gguf"
   curl -fsSL --retry 3 "https://huggingface.co/ggml-org/$name-GGUF/resolve/main/$name-Q4_K_M.gguf" -o model.gguf
-  adb exec-in run-as "$pkg" sh -c "'cat > files/modelos/$dest'" < model.gguf
+  expected=$(stat -c %s model.gguf)
+  test "$expected" -gt 1000000000
+  adb push model.gguf /data/local/tmp/hugo-test.gguf
+  adb shell "cat /data/local/tmp/hugo-test.gguf | run-as $pkg sh -c 'cat > files/modelos/$dest'"
+  adb shell rm /data/local/tmp/hugo-test.gguf
+  actual=$(adb shell run-as "$pkg" stat -c %s "files/modelos/$dest" | tr -d '\r')
+  echo "$dest: $actual bytes"
+  test "$expected" = "$actual"
   rm model.gguf
 done
 adb logcat -c
