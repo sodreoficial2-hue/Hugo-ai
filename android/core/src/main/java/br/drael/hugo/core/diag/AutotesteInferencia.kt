@@ -82,7 +82,7 @@ object AutotesteInferencia {
                 val t1 = System.currentTimeMillis()
                 val sb = StringBuilder()
                 try {
-                    for (pergunta in listOf("Qual é a capital do Brasil? Responda em uma palavra.", "Quanto é dois mais dois? Responda com um número.")) {
+                    for (pergunta in listOf("Qual é a capital federal do Brasil? Responda em uma palavra.", "Quanto é dois mais dois? Responda com um número.")) {
                         val resposta = core.engines.completar(pergunta, emptyList(), 96) { sb.append(it) }
                         reg("${m.id}: ${core.engines.ultimoErro} · resposta: ${resposta.take(100)}")
                         check(resposta.isNotBlank()) { core.engines.ultimoErro }

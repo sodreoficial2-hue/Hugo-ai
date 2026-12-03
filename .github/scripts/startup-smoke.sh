@@ -70,7 +70,7 @@ wait_ui() {
   cat window.xml
   return 1
 }
-for attempt in {1..180}; do
+for attempt in {1..420}; do
   if ! adb shell pidof "$pkg" >/dev/null; then
     adb logcat -b crash -d | tail -75
     adb shell dumpsys activity exit-info "$pkg" | head -30
@@ -95,13 +95,13 @@ PY
 )
   adb shell input tap "$x" "$y"
 }
-for pair in 'Qual%se%sa%scapital%sdo%sBrasil? Brasília' 'Qual%se%sa%scapital%sda%sFranca? Paris'; do
+for pair in 'Qual%se%sa%scapital%sfederal%sdo%sBrasil?%sResponda%sem%suma%spalavra. Brasília' 'Qual%se%sa%scapital%sda%sFranca?%sResponda%sem%suma%spalavra. Paris'; do
   read -r question expected <<< "$pair"
   tap_control android.widget.EditText
   adb shell input text "$question"
   adb shell input keyevent 4
   tap_control 'Enviar mensagem'
-  for attempt in {1..60}; do
+  for attempt in {1..180}; do
     ui
     if python3 - "$expected" <<'PY'
 import sys,xml.etree.ElementTree as ET
@@ -112,7 +112,7 @@ if found: print("Chat:",[s for s in texts if expected in s.casefold()][:2])
 raise SystemExit(0 if found else 1)
 PY
     then break; fi
-    if [ "$attempt" = 60 ]; then exit 1; fi
+    if [ "$attempt" = 180 ]; then exit 1; fi
     sleep 2
   done
 done

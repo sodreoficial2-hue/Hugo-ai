@@ -185,6 +185,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          cores: 4
           ram-size: 6144M
           disk-size: 10000M
           emulator-boot-timeout: 600
