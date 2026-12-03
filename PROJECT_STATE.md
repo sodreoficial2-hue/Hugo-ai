@@ -1,5 +1,22 @@
 # Estado do projeto — resumo para retomada
 
+## v0.1.15 — PUBLICADA e VERIFICADA (2026-12-03)
+- **Release:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.15
+- APK: 68.333.288 bytes · sha256 `ba296fb898a1228e364709143b5e4f3237fb96b30ffd9884569ed0d05e0b97a3`
+- CI #49 PASS.
+- **Evidência do dispositivo (v0.1.14):** os 4 modelos existiam em `filesDir/modelos`
+  (`qwen3-4b-q4_k_m.gguf` 2381 MB, `qwen3-1-7b-q4_k_m.gguf` 1223 MB,
+  `qwen3-embed-0-6b-q8.gguf` 609 MB, `whisper-small.bin` 465 MB), JNI `jni=OK`,
+  motor real embutido, e mesmo assim "Modelo selecionado: nenhum".
+- **Causa:** o motivo da recusa existia em `ModelManager.ultimoErro`, mas o diagnóstico
+  imprimia apenas `LlamaEngine.Native.erroCarga` (falha de `loadLibrary`), que é vazio
+  quando a biblioteca carrega. O app exibia só "sem motor disponível".
+- **Correção:** `llama_log_set` captura o log do próprio llama.cpp e a última mensagem dele
+  vira o motivo exibido no Chat e no diagnóstico ("Motivo do motor").
+- **Autoteste real:** `AutotesteInferencia` carrega o modelo de conversa mais leve, gera
+  texto e grava etapa+tempo em `filesDir/autoteste_inferencia.txt` (uma vez por versão).
+- **Ainda NÃO comprovado:** geração real de tokens no aparelho. Depende do autoteste da v0.1.15.
+
 ## v0.1.14 — PUBLICADA e VERIFICADA (2026-12-03)
 - **Release:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.14
 - APK: 68.316.904 bytes · sha256 `a62435ef2e59c42fb0c6357d48379d12ba34d5cfc9f048c1161436bc608a207b`
