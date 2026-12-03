@@ -14,6 +14,10 @@ interface InferenceEngine {
 class EngineRegistry(private val models: br.drael.hugo.core.models.ModelManager) {
     private val llama = LlamaEngine("llama")
     val disponivel: Boolean get() = llama.disponivel()
+
+    /** Motivo real da última falha do motor nativo (vazio quando deu certo). */
+    val ultimoErro: String get() = llama.ultimoErro
+
     fun pronto(idModelo: String) = llama.pronto() && models.carregadoAtual == idModelo
     fun carregar(idModelo: String, caminho: String) = llama.carregar(caminho)
     fun descarregar() = llama.descarregar()

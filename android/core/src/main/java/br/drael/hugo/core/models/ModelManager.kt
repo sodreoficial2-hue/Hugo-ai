@@ -266,7 +266,9 @@ class ModelManager(private val ctx: Context) {
 
         val candidatos = catalogo
             .filter { it.classe == ModelDef.Classe.LLM && arquivo(it.id).length() > 0 }
-            .sortedByDescending { it.bytesEstimados }
+            // Prioriza o modelo mais leve (Qwen3 1.7B) para provar o funcionamento primeiro.
+            // Modelo grande demais esgota a memória do aparelho e derruba o processo.
+            .sortedBy { it.bytesEstimados }
         if (candidatos.isEmpty()) {
             ultimoErro = "nenhum modelo de conversação encontrado no armazenamento"
             return null
@@ -279,7 +281,11 @@ class ModelManager(private val ctx: Context) {
                 _carregadoAtual.value = null
                 ultimoErro = "${m.nome} carregou, mas não conseguiu gerar texto"
             } else {
-                ultimoErro = "${m.nome} não pôde ser carregado (memória insuficiente ou arquivo incompatível)"
+                val detalhe = e.ultimoErro
+                ultimoErro = if (detalhe.isNullOrBlank())
+                    "${m.nome} não pôde ser carregado (memória insuficiente ou arquivo incompatível)"
+                else
+                    "${m.nome}: $detalhe"
             }
         }
         return null

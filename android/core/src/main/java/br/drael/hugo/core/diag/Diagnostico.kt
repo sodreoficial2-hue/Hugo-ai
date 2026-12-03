@@ -180,6 +180,18 @@ object Diagnostico {
         appendLine("Estado do motor: $estadoMotor")
         val lib = runCatching { br.drael.hugo.core.engine.LlamaEngine.libPronta() }.getOrDefault(false)
         appendLine("Biblioteca nativa: ${if (lib) "carregada" else "NÃO carregada"}")
+        if (!lib) {
+            val erro = runCatching { br.drael.hugo.core.engine.LlamaEngine.Native.erroCarga }.getOrDefault("")
+            if (erro.isNotBlank()) appendLine("Erro ao carregar a biblioteca: $erro")
+        }
+        val motor = runCatching { br.drael.hugo.core.engine.LlamaEngine() }.getOrNull()
+        if (motor != null) {
+            appendLine("Motor embutido: ${motor.versaoMotor()}")
+            appendLine("ABI da biblioteca: ${motor.abi()}")
+            val erroMotor = motor.ultimoErro
+            if (erroMotor.isNotBlank()) appendLine("Último erro do motor: $erroMotor")
+        }
+        appendLine("Autoteste JNI: ${AutotesteJni.ultimoResultado}")
 
         val falha = ultimaFalha(ctx)
         val saida = ultimaSaida(ctx)

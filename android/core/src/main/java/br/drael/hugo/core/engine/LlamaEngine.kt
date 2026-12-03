@@ -4,7 +4,10 @@ import java.io.File
 
 /**
  * Backend llama.cpp via JNI (native/CMakeLists.txt).
- * Sem o submódulo compilado (v0.1.1) o stub JNI assume e tudo degrada com elegância.
+ *
+ * O carregamento valida o arquivo (tamanho + magic GGUF) antes de chamar o llama.cpp:
+ * um GGUF corrompido fazia o processo morrer com SIGABRT, sem stack trace em Kotlin.
+ * Agora todo erro volta como código negativo + motivo legível em [ultimoErro].
  */
 class LlamaEngine(override val id: String = "llama") : InferenceEngine {
     private var caminhoAtual: String? = null
@@ -13,10 +16,15 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
     @Volatile var contextoAtual: Int = 0
         private set
 
+    /** Último motivo real de falha vindo do motor nativo. */
+    val ultimoErro: String
+        get() = runCatching { Native.nativoUltimoErro() }.getOrDefault("")
+
     override fun carregar(caminhoModelo: String): Boolean {
         if (!disponivel()) return false
         val f = File(caminhoModelo)
-        if (!f.exists()) return false
+        if (!f.exists() || f.length() == 0L) return false
+
         // Contexto conservador por tamanho do modelo: contexto grande = KV cache grande,
         // e o Android mata o processo por memória (o app "some" e fica nos recentes).
         val mb = f.length() / (1024 * 1024)
@@ -26,16 +34,24 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
             else -> intArrayOf(2048, 1536, 1024)
         }
         for (nctx in candidatos) {
-            if (Native.nativoCarregar(caminhoModelo, nctx) == 0L) {
+            val codigo = Native.nativoCarregar(caminhoModelo, nctx)
+            if (codigo == 0L) {
                 caminhoAtual = caminhoModelo
                 contextoAtual = nctx
                 return true
             }
+            // -3 = arquivo inválido: não adianta tentar outro contexto.
+            if (codigo == -3L) return false
         }
         return false
     }
 
-    override fun descarregar() { if (disponivel()) Native.nativoDescarregar(); caminhoAtual = null }
+    override fun descarregar() {
+        if (disponivel()) Native.nativoDescarregar()
+        caminhoAtual = null
+        contextoAtual = 0
+    }
+
     override fun pronto(): Boolean = disponivel() && Native.nativoPronto()
     override fun disponivel(): Boolean = Native.libPronta()
 
@@ -50,14 +66,35 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
     /** Interrompe a geração em andamento (botão Parar). */
     fun cancelar() { if (disponivel()) Native.nativoCancelar() }
 
+    /** ABI da biblioteca nativa efetivamente carregada (para o diagnóstico). */
+    fun abi(): String = runCatching { Native.nativoAbi() }.getOrDefault("?")
+
+    /** Se este APK traz o motor real ou apenas o stub. */
+    fun versaoMotor(): String = runCatching { Native.nativoVersaoMotor() }.getOrDefault("?")
+
     companion object Native {
         @Volatile private var carregada = false
-        init { try { System.loadLibrary("hugo_native"); carregada = true } catch (e: Throwable) {} }
+
+        /** Motivo real da falha ao carregar a biblioteca (vazio quando deu certo). */
+        @Volatile var erroCarga: String = ""
+
+        init {
+            try {
+                System.loadLibrary("hugo_native")
+                carregada = true
+            } catch (e: Throwable) {
+                erroCarga = "${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+
         @JvmStatic fun libPronta(): Boolean = carregada
         @JvmStatic external fun nativoCarregar(caminho: String, nctx: Int): Long
         @JvmStatic external fun nativoDescarregar()
         @JvmStatic external fun nativoPronto(): Boolean
         @JvmStatic external fun nativoCancelar()
+        @JvmStatic external fun nativoUltimoErro(): String
+        @JvmStatic external fun nativoAbi(): String
+        @JvmStatic external fun nativoVersaoMotor(): String
         @JvmStatic external fun nativoCompletar(prompt: String, contexto: String, maxTokens: Int, onChunk: (String) -> Unit)
     }
 }

@@ -19,24 +19,31 @@ object AutotesteJni {
 
     const val MARCADOR = "HUGO_SELFTEST"
 
+    /** Último resultado do autoteste, exibido no diagnóstico. */
+    @Volatile var ultimoResultado: String = "não executado"
+
     fun executar(): String {
         val linha = try {
             if (!LlamaEngine.Native.libPronta()) {
-                "jni=INDISPONIVEL biblioteca nativa nao carregou"
+                "jni=INDISPONIVEL biblioteca nativa nao carregou: ${LlamaEngine.Native.erroCarga}"
             } else {
                 // 1) consulta de estado: prova que o simbolo nativo foi resolvido.
                 val pronto = LlamaEngine.Native.nativoPronto()
-                // 2) carga com caminho inexistente: DEVE devolver -1, sem excecao.
+                // 2) carga com caminho inexistente: DEVE devolver negativo, sem excecao.
                 //    E aqui que a v0.1.11 estourava UnsatisfiedLinkError.
                 val codigo = LlamaEngine.Native.nativoCarregar("/nao/existe/hugo-autoteste.gguf", 512)
                 // 3) descarregamento e cancelamento tambem precisam existir.
                 LlamaEngine.Native.nativoDescarregar()
                 LlamaEngine.Native.nativoCancelar()
-                "jni=OK pronto=$pronto cargaInexistente=$codigo"
+                // 4) identidade do motor: distingue motor real de stub.
+                val motor = LlamaEngine.Native.nativoVersaoMotor()
+                val abi = LlamaEngine.Native.nativoAbi()
+                "jni=OK pronto=$pronto cargaInexistente=$codigo motor=$motor abi=$abi"
             }
         } catch (e: Throwable) {
             "jni=FALHOU ${e.javaClass.name}: ${e.message}"
         }
+        ultimoResultado = linha
         Log.i(MARCADOR, linha)
         return linha
     }

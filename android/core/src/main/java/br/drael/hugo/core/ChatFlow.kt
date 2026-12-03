@@ -52,9 +52,10 @@ class ChatFlow(private val core: HugoCore) {
 
                 // 1) Motor local (llama.cpp) — prioridade quando pronto.
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "carregando modelo local"
+                br.drael.hugo.core.diag.Diagnostico.estadoMotor = "carregando"
                 val motor = core.models.motorProntoParaChat()
                 if (motor != null) {
-                    br.drael.hugo.core.diag.Diagnostico.modeloSelecionado = motor.id
+                    br.drael.hugo.core.diag.Diagnostico.modeloSelecionado = "${motor.nome} (${motor.id})"
                     br.drael.hugo.core.diag.Diagnostico.estadoMotor = "local pronto"
                     br.drael.hugo.core.diag.Diagnostico.etapaAtual = "gerando resposta local"
                     val resposta = core.engines.completar(texto, contexto) { }
@@ -63,6 +64,8 @@ class ChatFlow(private val core: HugoCore) {
                     core.memory.auditoria.gravar("chat", "local (${decisao.alvo}) · ${motor.id}")
                     return@launch
                 }
+                br.drael.hugo.core.diag.Diagnostico.estadoMotor = "local indisponível"
+                br.drael.hugo.core.diag.Diagnostico.etapaAtual = "avaliando provedor remoto"
 
                 // 2) Rede de provedores remotos autorizados (failover automático).
                 if (core.settings.modoProcessamento != "local" && core.providers.configurados().isNotEmpty()) {
@@ -81,6 +84,7 @@ class ChatFlow(private val core: HugoCore) {
 
                 // 3) Nenhum motor disponível — diagnóstico real, sem fingir resposta.
                 val motivo = core.models.ultimoErro
+                br.drael.hugo.core.diag.Diagnostico.etapaAtual = "sem motor disponível"
                 responder(
                     "Não consegui ativar uma inteligência artificial neste aparelho.\n\n" +
                         (if (motivo.isNotBlank()) "Motivo técnico: $motivo\n\n" else "") +
