@@ -1,7 +1,7 @@
 // HUGO AI — versão centralizada (única fonte de verdade).
 // O CI valida o APK contra estes valores; não duplicar versões em outros arquivos.
-val hugoVersionCode = 11
-val hugoVersionName = "0.1.11"
+val hugoVersionCode = 12
+val hugoVersionName = "0.1.12"
 
 plugins {
     id("com.android.application")
@@ -17,7 +17,9 @@ android {
         targetSdk = 35
         versionCode = hugoVersionCode
         versionName = hugoVersionName
-        ndk { abiFilters += "arm64-v8a" }
+        // arm64-v8a = aparelhos reais (Realme GT3). x86_64 = emulador do CI, que so assim
+        // consegue carregar libhugo_native.so e exercitar a ponte JNI de verdade.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         ndkVersion = "27.2.12479018"
         // Motor offline (llama.cpp) embutido no APK a partir da v0.1.5.
         externalNativeBuild {

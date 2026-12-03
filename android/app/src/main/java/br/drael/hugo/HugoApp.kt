@@ -2,6 +2,7 @@ package br.drael.hugo
 
 import android.app.Application
 import br.drael.hugo.core.HugoCore
+import br.drael.hugo.core.diag.AutotesteJni
 import br.drael.hugo.core.diag.Diagnostico
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,5 +39,8 @@ class HugoApp : Application() {
         appScope.launch { core.models.recalcular() }
         // Registra a causa real de encerramentos inesperados (OOM / crash nativo / exceção).
         appScope.launch { Diagnostico.registrarUltimaSaida(this@HugoApp) }
+        // Autoteste da ponte JNI: invoca os métodos nativos de verdade e registra
+        // `HUGO_SELFTEST jni=OK` no logcat. O CI exige esse marcador antes de publicar.
+        appScope.launch { AutotesteJni.executar() }
     }
 }

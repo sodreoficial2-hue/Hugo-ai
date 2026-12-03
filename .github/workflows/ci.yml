@@ -59,6 +59,33 @@ jobs:
             exit 1
           fi
           ls -la "$APK"
+      - name: Confere os simbolos JNI na lib nativa do APK
+        working-directory: android
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          for abi in arm64-v8a x86_64; do
+            unzip -o -q "$APK" "lib/$abi/libhugo_native.so" -d apk-check
+            test -f "apk-check/lib/$abi/libhugo_native.so" || {
+              echo "::error::libhugo_native.so ausente para $abi"; exit 1; }
+          done
+          SO="apk-check/lib/arm64-v8a/libhugo_native.so"
+          NM="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          if [ ! -x "$NM" ]; then NM=$(command -v llvm-nm || command -v nm); fi
+          "$NM" -D --defined-only "$SO" > simbolos.txt || true
+          echo "---- simbolos JNI encontrados ----"
+          grep -E "JNI_OnLoad|LlamaEngine|HwProbe" simbolos.txt || true
+          for s in JNI_OnLoad \
+                   Java_br_drael_hugo_core_engine_LlamaEngine_nativoCarregar \
+                   Java_br_drael_hugo_core_engine_LlamaEngine_nativoDescarregar \
+                   Java_br_drael_hugo_core_engine_LlamaEngine_nativoPronto \
+                   Java_br_drael_hugo_core_engine_LlamaEngine_nativoCancelar \
+                   Java_br_drael_hugo_core_engine_LlamaEngine_nativoCompletar \
+                   Java_br_drael_hugo_core_probe_HwProbe_vulkanInfo; do
+            grep -qF "$s" simbolos.txt || {
+              echo "::error::simbolo JNI ausente na lib nativa: $s"; exit 1; }
+          done
+          echo "simbolos JNI OK"
       - name: Sube log do build (sempre)
         if: always()
         uses: actions/upload-artifact@v4
@@ -69,7 +96,7 @@ jobs:
       - name: Sube artefato APK
         uses: actions/upload-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.11
+          name: hugo-ai-debug-v0.1.12
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -80,7 +107,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.11
+          name: hugo-ai-debug-v0.1.12
       - name: Confere lib nativa no APK
         run: |
           mkdir -p apk && unzip -o -q app-debug.apk -d apk
@@ -102,7 +129,7 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.11]'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.12]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
@@ -110,7 +137,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.11
+          name: hugo-ai-debug-v0.1.12
       - name: Assina com a identidade permanente do projeto
         env:
           SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
@@ -123,21 +150,21 @@ jobs:
           jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
           jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
           unset SIGNING
-          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.11.apk app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.11.apk
-          unzip -tq Hugo-AI-v0.1.11.apk
-          "$tools/aapt" dump badging Hugo-AI-v0.1.11.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.11'" "$work/badging"
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.12.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.12.apk
+          unzip -tq Hugo-AI-v0.1.12.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.12.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.12'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Hugo-AI-v0.1.11.apk") as apk:
+          with ZipFile("Hugo-AI-v0.1.12.apk") as apk:
               libs = [p for p in apk.namelist() if p.startswith("lib/arm64-v8a/")]
               print("libs nativas:", libs)
               assert any("libhugo_native.so" in p for p in libs), "libhugo_native.so ausente"
           PY
-          sha256sum Hugo-AI-v0.1.11.apk | tee Hugo-AI-v0.1.11.apk.sha256
+          sha256sum Hugo-AI-v0.1.12.apk | tee Hugo-AI-v0.1.12.apk.sha256
       - name: Prepara teste de atualização (base v0.1.2)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,6 +193,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.11 Hugo-AI-v0.1.11.apk Hugo-AI-v0.1.11.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.11" --notes "Motor offline llama.cpp embutido no APK (JNI + CMake + NDK, arm64-v8a), com correção da API de inferência (tokenização, sampler chain, cancelamento) e botão Parar. Rede de provedores gratuitos com failover. Versão intermediária: o motor offline ainda precisa de comprovação de inferência real sem internet no dispositivo." 
-          gh release download v0.1.11 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
-          cmp Hugo-AI-v0.1.11.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.11.apk"
+          gh release create v0.1.12 Hugo-AI-v0.1.12.apk Hugo-AI-v0.1.12.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.12" --notes "CORRECAO DA PONTE JNI (causa do app nao responder): os metodos nativos eram exportados como LlamaEngine_00024Companion_* mas o ART procura Java_..._LlamaEngine_nativoCarregar, entao o motor local NUNCA era encontrado (UnsatisfiedLinkError). Agora o registro e explicito em JNI_OnLoad (RegisterNatives) e os simbolos por nome tambem batem. CI passou a conferir os simbolos no .so do APK e a exigir o autoteste jni=OK no emulador. Motor offline llama.cpp embutido (arm64-v8a + x86_64). Versao intermediaria: a inferencia real com modelo ainda precisa de comprovacao no aparelho." 
+          gh release download v0.1.12 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.12.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.12.apk"

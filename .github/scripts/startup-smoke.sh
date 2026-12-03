@@ -20,10 +20,21 @@ diagnostics
 adb shell am force-stop "$pkg"
 adb shell input keyevent HOME
 adb shell wm dismiss-keyguard
-adb install -r Hugo-AI-v0.1.11.apk
+adb install -r Hugo-AI-v0.1.12.apk
 adb logcat -c
 adb shell am start -W -n "$component" | tee launch.log
 grep -F 'Status: ok' launch.log
+# Autoteste da ponte JNI: prova que os simbolos nativos foram resolvidos DE VERDADE.
+# Sem isto, um UnsatisfiedLinkError so apareceria quando o usuario enviasse uma mensagem.
+sleep 6
+if adb logcat -d | grep -F "HUGO_SELFTEST" | grep -F "jni=OK"; then
+  echo "Ponte JNI OK (metodos nativos resolvidos)"
+else
+  echo "::error::Autoteste da ponte JNI nao passou"
+  adb logcat -d | grep -F "HUGO_SELFTEST" || echo "(sem marcador HUGO_SELFTEST no logcat)"
+  adb logcat -d | grep -F "UnsatisfiedLinkError" | tail -20 || true
+  exit 1
+fi
 ui() {
   adb shell uiautomator dump /sdcard/window.xml >/dev/null
   adb exec-out cat /sdcard/window.xml > window.xml
