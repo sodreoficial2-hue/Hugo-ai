@@ -70,10 +70,17 @@ wait_ui() {
   cat window.xml
   return 1
 }
-for attempt in {1..150}; do
+for attempt in {1..180}; do
+  if ! adb shell pidof "$pkg" >/dev/null; then
+    adb logcat -b crash -d | tail -75
+    adb shell dumpsys activity exit-info "$pkg" | head -30
+    break
+  fi
+  if (( attempt % 12 == 1 )); then adb logcat -d -s HugoInfer:I HugoMotor:I | tail -12; fi
   if adb shell run-as "$pkg" cat files/autoteste_inferencia.txt > infer.txt 2>/dev/null && grep -q 'Tempo total' infer.txt; then break; fi
   sleep 4
 done
+adb logcat -d -s HugoInfer:I HugoMotor:I | tail -35
 cat infer.txt
 test "$(grep -c '^OK:' infer.txt)" = 2
 tap_control() {
