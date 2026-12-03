@@ -229,6 +229,11 @@ fun MainScreen(core: HugoCore, activity: Activity) {
 @Composable
 fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
     val mensagens by core.chat.mensagens.collectAsState(initial = emptyList())
+    val parcial by core.chat.parcial.collectAsState()
+    val metrica by core.chat.metrica.collectAsState()
+    val modos = br.drael.hugo.core.router.ModeloRouter.modos
+    var modo by remember { mutableStateOf(settings.modoResposta) }
+    var menu by remember { mutableStateOf(false) }
     val ocupado by core.chat.ocupado.collectAsState(initial = false)
     var texto by remember { mutableStateOf("") }
     var escutando by remember { mutableStateOf(false) }
@@ -252,6 +257,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedButton(
+                enabled = !ocupado,
                 onClick = { core.chat.novaConversa() },
                 modifier = Modifier.weight(1f).semantics { contentDescription = "Iniciar nova conversa" }
             ) { Text("＋ nova conversa") }
@@ -261,6 +267,19 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
             ) { Text(if (core.voice.falaAtiva) "voz: ligada" else "voz: desligada") }
         }
 
+        androidx.compose.foundation.layout.Box {
+            OutlinedButton(onClick = { menu = true }) { Text("Modo: $modo") }
+            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                modos.forEach { opcao ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(opcao) }, onClick = {
+                        modo = opcao
+                        settings.modoResposta = opcao
+                        menu = false
+                    })
+                }
+            }
+        }
+        if (metrica.isNotBlank()) Text(metrica, style = MaterialTheme.typography.bodySmall)
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -270,7 +289,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
             items(mensagens) { m -> Bolha(m) }
             if (ocupado) item {
                 Text(
-                    "pensando…",
+                    parcial.ifBlank { "pensando…" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.secondary
                 )
@@ -327,12 +346,13 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                     ) { Text(if (escutando) "⏹ parar" else "🎤 falar") }
                     Button(
                         onClick = {
+                            if (ocupado) { core.chat.parar(); return@Button }
                             val t = texto.trim()
                             if (t.isNotEmpty()) { core.chat.enviar(t); texto = "" }
                         },
-                        enabled = texto.isNotBlank() && !ocupado,
-                        modifier = Modifier.semantics { contentDescription = "Enviar mensagem" }
-                    ) { Text("enviar") }
+                        enabled = ocupado || texto.isNotBlank(),
+                        modifier = Modifier.semantics { contentDescription = if (ocupado) "Interromper" else "Enviar mensagem" }
+                    ) { Text(if (ocupado) "Interromper" else "enviar") }
                 }
             }
         }

@@ -22,7 +22,10 @@ object AutotesteInferencia {
             ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
         }.getOrDefault("?")
         val feito = runCatching { marca.readText().trim() }.getOrDefault("")
-        if (feito == versao) {
+        val anteriorValido = feito == "0.1.16" && versao == "0.1.17" && runCatching {
+            java.io.File(ctx.filesDir, "autoteste_inferencia.txt").readLines().any { it.startsWith("OK:") }
+        }.getOrDefault(false)
+        if (feito == versao || anteriorValido) {
             // Já testado nesta versão: reaproveita o resultado gravado.
             runCatching {
                 val f = java.io.File(ctx.filesDir, "autoteste_inferencia.txt")

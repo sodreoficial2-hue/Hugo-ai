@@ -317,7 +317,7 @@ class ModelManager(private val ctx: Context) {
      * Revarre o disco quando o estado em memória está vazio (app recém-aberto),
      * testa a geração real e cai para um modelo mais leve se o maior falhar.
      */
-    fun motorProntoParaChat(): ModelDef? {
+    fun motorProntoParaChat(preferido: String? = null): ModelDef? {
         val e = engineRef ?: run { ultimoErro = "motor de inferência não inicializado"; return null }
         if (!e.disponivel) {
             ultimoErro = "a biblioteca nativa do motor não pôde ser carregada neste aparelho"
@@ -325,7 +325,7 @@ class ModelManager(private val ctx: Context) {
         }
         if (_estado.value.isEmpty()) recalcular()
         val atual = carregadoAtual
-        if (atual != null && e.pronto(atual)) return todos.firstOrNull { it.id == atual }
+        if (atual != null && (preferido == null || preferido == atual) && e.pronto(atual)) return todos.firstOrNull { it.id == atual }
 
         // Reconhece modelos já baixados, mesmo com nomes de versões anteriores.
         varrerArquivosLocais()
@@ -333,7 +333,7 @@ class ModelManager(private val ctx: Context) {
             .filter { it.classe == ModelDef.Classe.LLM && arquivo(it.id).length() > 0 }
             // Prioriza o modelo mais leve (Qwen3 1.7B) para provar o funcionamento primeiro.
             // Modelo grande demais esgota a memória do aparelho e derruba o processo.
-            .sortedBy { it.bytesEstimados }
+            .sortedWith(compareBy<ModelDef> { it.id != preferido }.thenBy { it.bytesEstimados })
         if (candidatos.isEmpty()) {
             ultimoErro = "nenhum modelo de conversação encontrado no armazenamento" +
                 " (pastas verificadas: ${dirsBusca.joinToString { it.name }})"
@@ -344,10 +344,8 @@ class ModelManager(private val ctx: Context) {
             br.drael.hugo.core.diag.Diagnostico.estadoMotor = "carregando ${m.id}"
             if (e.carregar(m.id, arquivo(m.id).absolutePath)) {
                 _carregadoAtual.value = m.id
-                if (testeFuncional()) { ultimoErro = ""; return m }
-                e.descarregar()
-                _carregadoAtual.value = null
-                ultimoErro = "${m.nome} · ${e.ultimoErro}"
+                ultimoErro = ""
+                return m
             } else {
                 val detalhe = e.ultimoErro
                 ultimoErro = if (detalhe.isNullOrBlank())

@@ -270,6 +270,11 @@ void implCompletar(JNIEnv * env, jclass, jstring prompt, jstring contexto,
     int rc = 0;
     int generated = 0;
     std::string output;
+    int delivered = 0;
+    auto cls = env->GetObjectClass(onChunk);
+    auto invoke = env->GetMethodID(cls, "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;");
+    if (!invoke) return;
+    std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
     const char *stop = "limite";
     for (int pos = 0; pos < count;) {
         int n = std::min<int>(count-pos, llama_n_batch(g_ctx));
@@ -294,27 +299,25 @@ void implCompletar(JNIEnv * env, jclass, jstring prompt, jstring contexto,
         if (n < 0) { stop = "token_to_piece"; break; }
         output.append(piece.data(), n);
         ++generated;
+        try {
+            auto chars = conv.from_bytes(output);
+            const size_t consumed = conv.converted();
+            if (!chars.empty()) {
+                auto js = env->NewString(reinterpret_cast<const jchar *>(chars.data()), chars.size());
+                if (!js) break;
+                auto result = env->CallObjectMethod(onChunk, invoke, js);
+                env->DeleteLocalRef(js);
+                if (env->ExceptionCheck()) break;
+                if (result) env->DeleteLocalRef(result);
+                delivered += chars.size();
+            }
+            output.erase(0, consumed);
+        } catch (const std::range_error &) { stop = "UTF-8"; break; }
         if (generated < limit) rc = llama_decode(g_ctx, llama_batch_get_one(&tok, 1));
     }
     llama_sampler_free(sampler);
     if (rc) stop = "decode";
     if (g_cancelar.load()) stop = "cancelado";
-    int delivered = 0;
-    if (!output.empty() && !rc) {
-        auto cls = env->GetObjectClass(onChunk);
-        auto invoke = env->GetMethodID(cls, "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;");
-        if (invoke) {
-            std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
-            try {
-                auto chars = conv.from_bytes(output);
-                auto js = env->NewString(reinterpret_cast<const jchar *>(chars.data()), chars.size());
-                if (js) {
-                    env->CallObjectMethod(onChunk, invoke, js);
-                    if (!env->ExceptionCheck()) delivered = chars.size();
-                }
-            } catch (const std::range_error &) { stop = "UTF-8"; }
-        }
-    }
     g_ultimoErro = "prompt=" + std::to_string(count) + " decode=" + std::to_string(rc) +
         " tokens=" + std::to_string(generated) + " fim=" + stop + " caracteres=" + std::to_string(delivered);
     LOGI("%s", g_ultimoErro.c_str());

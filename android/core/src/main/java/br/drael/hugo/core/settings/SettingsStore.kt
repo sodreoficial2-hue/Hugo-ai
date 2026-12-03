@@ -30,6 +30,10 @@ class SettingsStore(private val ctx: Context) {
         }
     }
 
+    var modoResposta: String
+        get() = prefs.getString("modo_resposta", "Automático") ?: "Automático"
+        set(v) { prefs.edit().putString("modo_resposta", v).apply() }
+
     // ---- Provedor remoto (API compatível com OpenAI) ----
     var provedorUrl: String
         get() = prefs.getString("prov_url", "").orEmpty()

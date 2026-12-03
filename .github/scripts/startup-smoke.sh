@@ -39,7 +39,7 @@ adb root
 adb wait-for-device
 adb shell restorecon -RF /data/user/0/br.drael.hugo/files
 adb shell run-as "$pkg" ls -lZ files/modelos
-adb install --no-incremental -r Hugo-AI-v0.1.16.apk
+adb install --no-incremental -r Hugo-AI-v0.1.17.apk
 adb shell am force-stop "$pkg"
 # Marcadores do dispositivo descartável do CI.
 adb shell run-as "$pkg" rm -f files/autoteste_inferencia.txt files/autoteste_versao.txt
@@ -95,6 +95,19 @@ PY
 )
   adb shell input tap "$x" "$y"
 }
+tap_control android.widget.EditText
+adb shell input text 'Explique%spasso%sa%spasso%scomo%sfunciona%sum%scomputador.'
+adb shell input keyevent 4
+tap_control 'Enviar mensagem'
+for tentativa in {1..120}; do
+  adb logcat -d -s HugoRota:I > rota.log
+  if grep -Fq 'primeiro texto: qwen3-4b' rota.log; then break; fi
+  sleep 1
+done
+grep -F 'primeiro texto: qwen3-4b' rota.log
+wait_ui 'Interromper'
+tap_control 'Interromper'
+wait_ui 'Enviar mensagem'
 for pair in 'Qual%se%sa%scapital%sfederal%sdo%sBrasil?%sResponda%sem%suma%spalavra. Brasília' 'Qual%se%sa%scapital%sda%sFranca?%sResponda%sem%suma%spalavra. Paris'; do
   read -r question expected <<< "$pair"
   tap_control android.widget.EditText
@@ -116,6 +129,9 @@ PY
     sleep 2
   done
 done
+adb logcat -d -s HugoRota:I > rota.log
+grep -E 'modelo=qwen3-4b.*interrompido=true' rota.log
+grep -E 'modelo=qwen3-1-7b.*interrompido=false' rota.log
 for attempt in {1..8}; do
   ui
   if python3 - <<'CHECK'

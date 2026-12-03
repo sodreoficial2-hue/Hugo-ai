@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import br.drael.hugo.core.router.ModeloRouter
+import android.os.SystemClock
 import java.io.PrintWriter
 import java.io.StringWriter
 
@@ -30,20 +32,28 @@ class ChatFlow(private val core: HugoCore) {
     val mensagens: Flow<List<Mensagem>> = _mensagens.asStateFlow()
     val ocupado: Flow<Boolean> = _ocupado.asStateFlow()
 
+    val parcial = MutableStateFlow("")
+    val metrica = MutableStateFlow("")
+    @Volatile private var interrompido = false
+    @Volatile private var gerando = false
+
     fun novaConversa() {
         _mensagens.value = emptyList()
     }
 
     /** Interrompe a geração em andamento (motor local ou requisição remota). */
     fun parar() {
-        core.engines.cancelar()
-        _ocupado.value = false
+        interrompido = true
+        if (gerando) core.engines.cancelar()
     }
 
     fun enviar(texto: String) {
         if (texto.isBlank() || _ocupado.value) return
         _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario")
         _ocupado.value = true
+        interrompido = false
+        metrica.value = ""
+        val inicio = SystemClock.elapsedRealtime()
         scope.launch {
             try {
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "buscando memória"
@@ -54,8 +64,42 @@ class ChatFlow(private val core: HugoCore) {
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "carregando modelo local"
                 br.drael.hugo.core.diag.Diagnostico.estadoMotor = "carregando"
                 val (motor, resposta) = synchronized(core.models) {
-                    val m = core.models.motorProntoParaChat()
-                    m to if (m == null) "" else core.engines.completar(texto, contexto, 256) { }
+                    val rota = ModeloRouter.escolher(texto, core.settings.modoResposta)
+                    if (interrompido) return@launch
+                    val m = core.models.motorProntoParaChat(rota.modelo)
+                    if (m == null) null to "" else {
+                        val buffer = StringBuilder()
+                        var primeiro = 0L
+                        var ultimo = 0L
+                        gerando = true
+                        try {
+                            if (interrompido) return@launch
+                            val inicioGeracao = SystemClock.elapsedRealtime()
+                            val resposta = core.engines.completar(texto, contexto, rota.limite) { parte ->
+                                if (interrompido) core.engines.cancelar()
+                                buffer.append(parte)
+                                val agora = SystemClock.elapsedRealtime()
+                                if (primeiro == 0L) {
+                                    primeiro = agora
+                                    android.util.Log.i("HugoRota", "primeiro texto: ${m.id}, ${primeiro-inicio} ms")
+                                }
+                                if (ultimo == 0L || agora - ultimo >= 80) {
+                                    parcial.value = buffer.toString()
+                                    ultimo = agora
+                                }
+                            }
+                            val fim = SystemClock.elapsedRealtime()
+                            val tokens = Regex("""\btokens=(\d+)""").find(core.engines.ultimoErro)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            val taxa = 1000.0 * tokens / (fim - inicioGeracao).coerceAtLeast(1)
+                            metrica.value = "${m.nome} · primeiro texto ${if (primeiro == 0L) "—" else "${primeiro-inicio} ms"} · ${"%.1f".format(taxa)} tokens/s · total ${fim-inicio} ms"
+                            android.util.Log.i("HugoRota", "modelo=${m.id} tokens=$tokens interrompido=$interrompido")
+                            m to resposta
+                        } finally { gerando = false }
+                    }
+                }
+                if (interrompido) {
+                    if (resposta.isNotBlank()) responder(resposta)
+                    return@launch
                 }
                 if (motor != null) {
                     br.drael.hugo.core.diag.Diagnostico.modeloSelecionado = "${motor.nome} (${motor.id})"
@@ -80,6 +124,7 @@ class ChatFlow(private val core: HugoCore) {
                         role to m.texto
                     }
                     val r = core.providers.completar(texto, contexto, historico)
+                    if (interrompido) return@launch
                     responder(r.texto)
                     core.memory.auditoria.gravar("chat", "remoto: ${r.provedor} · ${r.modelo}")
                     return@launch
@@ -110,6 +155,7 @@ class ChatFlow(private val core: HugoCore) {
                     erro = true
                 )
             } finally {
+                parcial.value = ""
                 _ocupado.value = false
             }
         }
