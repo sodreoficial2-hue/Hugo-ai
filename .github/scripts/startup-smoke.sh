@@ -20,7 +20,6 @@ diagnostics
 adb shell am force-stop "$pkg"
 adb shell input keyevent HOME
 adb shell wm dismiss-keyguard
-adb install -r Hugo-AI-v0.1.16.apk
 adb shell run-as "$pkg" mkdir -p files/modelos
 for size in 1.7 4; do
   name="Qwen3-${size}B"
@@ -36,6 +35,14 @@ for size in 1.7 4; do
   test "$expected" = "$actual"
   rm model.gguf
 done
+adb root
+adb wait-for-device
+adb shell restorecon -RF /data/user/0/br.drael.hugo/files
+adb shell run-as "$pkg" ls -lZ files/modelos
+adb install --no-incremental -r Hugo-AI-v0.1.16.apk
+adb shell am force-stop "$pkg"
+# Marcadores do dispositivo descartável do CI.
+adb shell run-as "$pkg" rm -f files/autoteste_inferencia.txt files/autoteste_versao.txt
 adb logcat -c
 adb shell am start -W -n "$component" | tee launch.log
 grep -F 'Status: ok' launch.log

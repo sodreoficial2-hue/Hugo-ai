@@ -55,6 +55,7 @@ object AutotesteInferencia {
                 .sortedBy { it.bytesEstimados }
 
             if (candidatos.isEmpty()) {
+                for (m in core.models.catalogo.filter { it.classe == ModelDef.Classe.LLM }) reg("${core.models.arquivo(m.id)} bytes=${core.models.arquivo(m.id).length()}")
                 reg("FALHA: nenhum modelo de conversa baixado")
                 ultimoResultado = "FALHA: nenhum modelo de conversa"
                 return
