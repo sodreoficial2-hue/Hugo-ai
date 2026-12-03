@@ -164,6 +164,43 @@ object Diagnostico {
     }
 
     /**
+     * Lista as pastas verificadas e os modelos realmente encontrados.
+     * Somente leitura: não baixa, não move e não apaga nada.
+     */
+    private fun varreduraModelos(ctx: Context): String = buildString {
+        val pastas = buildList {
+            add(File(ctx.filesDir, "modelos"))
+            add(File(ctx.filesDir, "models"))
+            runCatching { ctx.getExternalFilesDir(null) }.getOrNull()?.let {
+                add(it); add(File(it, "modelos")); add(File(it, "models"))
+            }
+            runCatching {
+                android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOWNLOADS
+                )
+            }.getOrNull()?.let { add(it) }
+        }
+        var total = 0
+        for (dir in pastas) {
+            val arquivos = runCatching { dir.listFiles() }.getOrNull()
+            val modelos = arquivos?.filter {
+                it.isFile && (it.name.endsWith(".gguf", true) || it.name.endsWith(".bin", true))
+            } ?: emptyList()
+            val situacao = when {
+                !dir.exists() -> "pasta não existe"
+                arquivos == null -> "sem permissão de leitura"
+                else -> "${modelos.size} modelo(s)"
+            }
+            appendLine("Pasta ${dir.absolutePath} — $situacao")
+            for (f in modelos.sortedByDescending { it.length() }.take(8)) {
+                total++
+                appendLine("  • ${f.name} — ${f.length() / (1024 * 1024)} MB")
+            }
+        }
+        if (total == 0) appendLine("Nenhum arquivo .gguf/.bin encontrado nas pastas acima.")
+    }
+
+    /**
      * Diagnóstico completo, pronto para copiar e enviar.
      * Não inclui credenciais, chaves de API nem conteúdo de conversas.
      */
@@ -192,6 +229,10 @@ object Diagnostico {
             if (erroMotor.isNotBlank()) appendLine("Último erro do motor: $erroMotor")
         }
         appendLine("Autoteste JNI: ${AutotesteJni.ultimoResultado}")
+
+        appendLine()
+        appendLine("--- MODELOS NO APARELHO ---")
+        append(varreduraModelos(ctx))
 
         val falha = ultimaFalha(ctx)
         val saida = ultimaSaida(ctx)

@@ -1,7 +1,7 @@
 // HUGO AI — versão centralizada (única fonte de verdade).
 // O CI valida o APK contra estes valores; não duplicar versões em outros arquivos.
-val hugoVersionCode = 13
-val hugoVersionName = "0.1.13"
+val hugoVersionCode = 14
+val hugoVersionName = "0.1.14"
 
 plugins {
     id("com.android.application")

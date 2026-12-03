@@ -17,7 +17,9 @@ data class ModelDef(
     val bytesEstimados: Long, val sha256: String?, val urlValidada: Boolean, val nota: String,
     val extensao: String = "gguf",
     /** Espelhos oficiais/alternativos, tentados em ordem quando a fonte principal falha. */
-    val espelhos: List<String> = emptyList()
+    val espelhos: List<String> = emptyList(),
+    /** Caminho absoluto quando o modelo foi achado no aparelho (fora do catálogo). */
+    val caminho: String? = null
 ) { enum class Classe { LLM, VLM, STT, EMBED, TTS, DIFUSAO } }
 
 /** Progresso detalhado de um download, exposto à UI e ao TalkBack. */
@@ -87,10 +89,66 @@ class ModelManager(private val ctx: Context) {
     val progresso = _progresso.asStateFlow()
     val carregadoAtual get() = _carregadoAtual.value
 
+    /** Modelos achados no armazenamento que não estão no catálogo (nome antigo/renomeado). */
+    private val _descobertos = MutableStateFlow<List<ModelDef>>(emptyList())
+
+    /** Catálogo + tudo o que foi realmente encontrado no disco. */
+    val todos: List<ModelDef> get() = catalogo + _descobertos.value
+
+    /** Pastas onde uma versão anterior pode ter gravado o modelo. */
+    private val dirsBusca: List<File> get() = buildList {
+        add(dirModels)
+        add(File(ctx.filesDir, "models"))
+        runCatching { ctx.getExternalFilesDir(null) }.getOrNull()?.let {
+            add(it); add(File(it, "modelos")); add(File(it, "models"))
+        }
+        runCatching {
+            android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS
+            )
+        }.getOrNull()?.let { add(it) }
+    }
+
+    /**
+     * Reconhece modelos que já estão no aparelho, mesmo com nome diferente do catálogo.
+     * Não baixa nem altera nada: apenas registra o que existe no disco.
+     */
+    fun varrerArquivosLocais() {
+        val achados = mutableListOf<ModelDef>()
+        for (dir in dirsBusca) {
+            val arquivos = runCatching { dir.listFiles() }.getOrNull() ?: continue
+            for (f in arquivos) {
+                if (!f.isFile || f.length() < 50L * 1024 * 1024) continue
+                val nome = f.name.lowercase()
+                if (nome.endsWith(".part") || nome.endsWith(".tmp")) continue
+                val ext = when {
+                    nome.endsWith(".gguf") -> "gguf"
+                    nome.endsWith(".bin") -> "bin"
+                    else -> continue
+                }
+                // Já conhecido pelo catálogo (mesmo caminho)? Não duplica.
+                if (catalogo.any { arquivo(it.id).absolutePath == f.absolutePath }) continue
+                val id = f.name.substringBeforeLast('.')
+                    .lowercase().replace(Regex("[^a-z0-9._-]"), "-")
+                if (todos.any { it.id == id }) continue
+                val classe = when {
+                    ext == "bin" -> ModelDef.Classe.STT
+                    nome.contains("embed") -> ModelDef.Classe.EMBED
+                    else -> ModelDef.Classe.LLM
+                }
+                achados += ModelDef(
+                    id, f.name, classe, "", f.length(), null, true,
+                    "encontrado no aparelho", extensao = ext, caminho = f.absolutePath
+                )
+            }
+        }
+        _descobertos.value = achados
+    }
+
     fun setEngines(e: br.drael.hugo.core.engine.EngineRegistry) { engineRef = e }
 
     fun recalcular() {
-        _estado.value = catalogo.associate { m ->
+        _estado.value = todos.associate { m ->
             val f = arquivo(m.id)
             m.id to Estado(f.exists(), f.length(), m.urlValidada,
                 when {
@@ -103,7 +161,9 @@ class ModelManager(private val ctx: Context) {
     }
 
     fun arquivo(id: String): File {
-        val m = catalogo.firstOrNull { it.id == id }
+        val m = todos.firstOrNull { it.id == id }
+        val caminho = m?.caminho
+        if (!caminho.isNullOrBlank()) return File(caminho)
         return File(dirModels, "$id.${m?.extensao ?: "gguf"}")
     }
 
@@ -262,15 +322,18 @@ class ModelManager(private val ctx: Context) {
         }
         if (_estado.value.isEmpty()) recalcular()
         val atual = carregadoAtual
-        if (atual != null && e.pronto(atual)) return catalogo.firstOrNull { it.id == atual }
+        if (atual != null && e.pronto(atual)) return todos.firstOrNull { it.id == atual }
 
-        val candidatos = catalogo
+        // Reconhece modelos já baixados, mesmo com nomes de versões anteriores.
+        varrerArquivosLocais()
+        val candidatos = todos
             .filter { it.classe == ModelDef.Classe.LLM && arquivo(it.id).length() > 0 }
             // Prioriza o modelo mais leve (Qwen3 1.7B) para provar o funcionamento primeiro.
             // Modelo grande demais esgota a memória do aparelho e derruba o processo.
             .sortedBy { it.bytesEstimados }
         if (candidatos.isEmpty()) {
-            ultimoErro = "nenhum modelo de conversação encontrado no armazenamento"
+            ultimoErro = "nenhum modelo de conversação encontrado no armazenamento" +
+                " (pastas verificadas: ${dirsBusca.joinToString { it.name }})"
             return null
         }
         for (m in candidatos) {
@@ -303,7 +366,7 @@ class ModelManager(private val ctx: Context) {
      * Emite cada etapa para a janela acessível.
      */
     fun prepararEAtivar(id: String, aoEtapa: (String) -> Unit = {}): Boolean {
-        val m = catalogo.firstOrNull { it.id == id } ?: return false
+        val m = todos.firstOrNull { it.id == id } ?: return false
         fun etapa(t: String) {
             val base = _progresso.value[id] ?: Progresso(id, m.nome, iniciado = true, concluido = true)
             _progresso.value = _progresso.value + (id to base.copy(etapa = t))
@@ -345,7 +408,7 @@ class ModelManager(private val ctx: Context) {
 
     init {
         // Ao abrir o app, reconhece o que já está no disco — sem ação do usuário.
-        try { migrarArquivos(); recalcular() } catch (_: Throwable) {}
+        try { migrarArquivos(); varrerArquivosLocais(); recalcular() } catch (_: Throwable) {}
     }
 
     /** Corrige nomes/extensões divergentes de downloads antigos (ex.: .gguf.bin). */
