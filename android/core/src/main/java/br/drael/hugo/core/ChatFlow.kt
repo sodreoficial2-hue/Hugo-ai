@@ -53,12 +53,15 @@ class ChatFlow(private val core: HugoCore) {
                 // 1) Motor local (llama.cpp) — prioridade quando pronto.
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "carregando modelo local"
                 br.drael.hugo.core.diag.Diagnostico.estadoMotor = "carregando"
-                val motor = core.models.motorProntoParaChat()
+                val (motor, resposta) = synchronized(core.models) {
+                    val m = core.models.motorProntoParaChat()
+                    m to if (m == null) "" else core.engines.completar(texto, contexto, 256) { }
+                }
                 if (motor != null) {
                     br.drael.hugo.core.diag.Diagnostico.modeloSelecionado = "${motor.nome} (${motor.id})"
                     br.drael.hugo.core.diag.Diagnostico.estadoMotor = "local pronto"
                     br.drael.hugo.core.diag.Diagnostico.etapaAtual = "gerando resposta local"
-                    val resposta = core.engines.completar(texto, contexto) { }
+                    check(resposta.isNotBlank()) { core.engines.ultimoErro }
                     br.drael.hugo.core.diag.Diagnostico.etapaAtual = "concluído"
                     responder(resposta)
                     core.memory.auditoria.gravar("chat", "local (${decisao.alvo}) · ${motor.id}")

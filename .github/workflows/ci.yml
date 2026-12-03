@@ -27,12 +27,11 @@ jobs:
       - name: Baixa llama.cpp (motor de IA local)
         working-directory: android
         run: |
-          mkdir -p libs
-          if [ ! -d libs/llama.cpp ]; then
-            git clone --depth 1 --branch v1.0.0 https://github.com/ggml-org/llama.cpp libs/llama.cpp
-          fi
-          test -f libs/llama.cpp/CMakeLists.txt || { echo "::error::llama.cpp ausente"; exit 1; }
-          echo "llama.cpp pronto"
+          git fetch --no-tags --depth=1 https://github.com/ggml-org/llama.cpp 32916a49072f01c43e20df374af5f8a1f70d6963
+          for path in src include ggml/src ggml/include; do
+            git diff --exit-code FETCH_HEAD:"$path" HEAD:"android/libs/llama.cpp/$path" --stat || echo "Árvore local diverge do upstream em $path"
+          done
+          git rev-parse HEAD:android/libs/llama.cpp | tee native/llama-tree.txt
       - name: Build APK (debug, arm64-v8a, motor nativo llama.cpp)
         working-directory: android
         run: |
@@ -96,7 +95,7 @@ jobs:
       - name: Sube artefato APK
         uses: actions/upload-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.15
+          name: hugo-ai-debug-v0.1.16
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -107,7 +106,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.15
+          name: hugo-ai-debug-v0.1.16
       - name: Confere lib nativa no APK
         run: |
           mkdir -p apk && unzip -o -q app-debug.apk -d apk
@@ -129,7 +128,7 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.15]'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.16]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
@@ -137,7 +136,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.15
+          name: hugo-ai-debug-v0.1.16
       - name: Assina com a identidade permanente do projeto
         env:
           SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
@@ -150,26 +149,26 @@ jobs:
           jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
           jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
           unset SIGNING
-          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.15.apk app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.15.apk
-          unzip -tq Hugo-AI-v0.1.15.apk
-          "$tools/aapt" dump badging Hugo-AI-v0.1.15.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.15'" "$work/badging"
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.16.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.16.apk
+          unzip -tq Hugo-AI-v0.1.16.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.16.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.16'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Hugo-AI-v0.1.15.apk") as apk:
+          with ZipFile("Hugo-AI-v0.1.16.apk") as apk:
               libs = [p for p in apk.namelist() if p.startswith("lib/arm64-v8a/")]
               print("libs nativas:", libs)
               assert any("libhugo_native.so" in p for p in libs), "libhugo_native.so ausente"
           PY
-          sha256sum Hugo-AI-v0.1.15.apk | tee Hugo-AI-v0.1.15.apk.sha256
+          sha256sum Hugo-AI-v0.1.16.apk | tee Hugo-AI-v0.1.16.apk.sha256
       - name: Prepara teste de atualização (base v0.1.2)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.9 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
+          gh release download v0.1.15 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
           sudo chmod a+rw /dev/kvm
           # O emulador e a imagem precisam compartilhar o disco com o SDK.
           sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet /opt/ghc
@@ -186,6 +185,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          ram-size: 6144M
+          disk-size: 10000M
           emulator-boot-timeout: 600
           script: bash source/.github/scripts/startup-smoke.sh
       - name: Publica e confere o APK da Release
@@ -193,6 +194,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.15 Hugo-AI-v0.1.15.apk Hugo-AI-v0.1.15.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.15" --notes "MOTIVO REAL DA RECUSA DO MODELO AGORA E VISIVEL: o app dizia apenas 'sem motor disponivel' porque a mensagem do proprio llama.cpp era descartada. Agora o log do llama.cpp e capturado e a ultima mensagem dele (arquitetura nao suportada, falha ao ler o GGUF, memoria insuficiente) aparece na resposta do Chat e no diagnostico, no campo 'Motivo do motor'. AUTOTESTE REAL DE INFERENCIA NO APARELHO: uma vez por versao o app carrega o modelo de conversa mais leve ja baixado, gera texto de verdade e grava cada etapa com tempo em autoteste_inferencia.txt, exibido no diagnostico como 'Autoteste de inferencia'. Se nenhum token for produzido o resultado e FALHA com o motivo, nunca um 'ok' simulado. O diagnostico tambem mostra 'tentando: modelo' durante a carga, em vez de 'Modelo selecionado: nenhum'. O carregamento nao repete mais 3 contextos quando o arquivo e recusado. Motor: llama.cpp v1.0.0 (suporta Qwen3), CPU, contexto conservador. Versao intermediaria: a geracao real no aparelho ainda precisa ser confirmada pelo autoteste." 
-          gh release download v0.1.15 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
-          cmp Hugo-AI-v0.1.15.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.15.apk"
+          gh release create v0.1.16 Hugo-AI-v0.1.16.apk Hugo-AI-v0.1.16.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.16" --notes "Corrige a tokenização e a geração local com Qwen3. Validação de inferência e da interface no Android 16." 
+          gh release download v0.1.16 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.16.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.16.apk"

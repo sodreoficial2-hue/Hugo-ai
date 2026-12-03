@@ -33,7 +33,7 @@ object AutotesteInferencia {
             }
             return
         }
-        executar(core)
+        synchronized(core.models) { executar(core) }
         runCatching { marca.writeText(versao) }
     }
 
@@ -63,7 +63,7 @@ object AutotesteInferencia {
 
             var sucesso = false
             for (m in candidatos) {
-                if (sucesso) break
+                core.models.marcarCarregado(null)
                 val f = core.models.arquivo(m.id)
                 reg("")
                 reg("Modelo: ${m.nome} (${m.id})")
@@ -76,12 +76,16 @@ object AutotesteInferencia {
                     reg("Motivo: ${core.engines.ultimoErro}")
                     continue
                 }
-                reg("Carregado em ${System.currentTimeMillis() - t0} ms")
+                reg("Carga JNI=0, contexto criado em ${System.currentTimeMillis() - t0} ms")
 
                 val t1 = System.currentTimeMillis()
                 val sb = StringBuilder()
                 try {
-                    core.engines.completar("Responda apenas: ok", emptyList(), 24) { sb.append(it) }
+                    for (pergunta in listOf("Qual é a capital do Brasil? Responda em uma palavra.", "Quanto é dois mais dois? Responda com um número.")) {
+                        val resposta = core.engines.completar(pergunta, emptyList(), 96) { sb.append(it) }
+                        reg("${m.id}: ${core.engines.ultimoErro} · resposta: ${resposta.take(100)}")
+                        check(resposta.isNotBlank()) { core.engines.ultimoErro }
+                    }
                 } catch (e: Throwable) {
                     reg("FALHA na geração: ${e.javaClass.simpleName}: ${e.message}")
                     core.engines.descarregar()
@@ -101,6 +105,7 @@ object AutotesteInferencia {
                 core.models.marcarCarregado(m.id)
                 ultimoResultado = "OK · ${m.id} · ${dt} ms"
             }
+            if (sucesso && candidatos.size > 1) { core.engines.descarregar(); core.models.marcarCarregado(null) }
             if (!sucesso) {
                 val e = core.engines.ultimoErro
                 ultimoResultado = "FALHA: " +

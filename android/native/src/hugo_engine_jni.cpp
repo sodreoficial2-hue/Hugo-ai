@@ -19,6 +19,8 @@
 // Todo caminho de erro devolve codigo negativo e preenche g_ultimoErro.
 
 #include <jni.h>
+#include <codecvt>
+#include <locale>
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
@@ -44,10 +46,13 @@ static jstring JStr(JNIEnv * env, const char * utf8) { return env->NewStringUTF(
 
 static std::string JString(JNIEnv * env, jstring s) {
     if (!s) return std::string();
-    const char * c = env->GetStringUTFChars(s, nullptr);
-    std::string r(c ? c : "");
-    env->ReleaseStringUTFChars(s, c);
-    return r;
+    const jchar *chars = env->GetStringChars(s, nullptr);
+    if (!chars) return {};
+    std::u16string u(chars, chars + env->GetStringLength(s));
+    env->ReleaseStringChars(s, chars);
+    std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
+    return conv.to_bytes(u);
+
 }
 
 // =============================== HwProbe.vulkanInfo ===============================
@@ -219,12 +224,14 @@ void implDescarregar(JNIEnv *, jclass) {
 }
 
 jboolean implPronto(JNIEnv *, jclass) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     return (g_ctx && g_model) ? JNI_TRUE : JNI_FALSE;
 }
 
 void implCancelar(JNIEnv *, jclass) { g_cancelar.store(true); }
 
 jstring implUltimoErro(JNIEnv * env, jclass) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     return JStr(env, g_ultimoErro.c_str());
 }
 
@@ -240,86 +247,77 @@ void implCompletar(JNIEnv * env, jclass, jstring prompt, jstring contexto,
 
     const std::string ctx = JString(env, contexto);
     const std::string p = JString(env, prompt);
-    const std::string full = ctx.empty() ? p : (ctx + "\n" + p);
-
-    jclass ftype = env->FindClass("kotlin/jvm/functions/Function1");
-    if (!ftype) { env->ExceptionClear(); definirErro("Function1 nao encontrada"); return; }
-    jmethodID inv = env->GetMethodID(ftype, "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;");
-    if (!inv) { env->ExceptionClear(); env->DeleteLocalRef(ftype); return; }
-
-    int32_t n_neg = llama_tokenize(vocab, full.c_str(), (int32_t) full.size(), nullptr, 0, true, true);
-    if (n_neg < 0) { env->DeleteLocalRef(ftype); return; }
-    std::vector<llama_token> tokens((size_t) n_neg);
-    if (llama_tokenize(vocab, full.c_str(), (int32_t) full.size(),
-                       tokens.data(), n_neg, true, true) < 0) {
-        env->DeleteLocalRef(ftype);
-        return;
+    const std::string question = (ctx.empty() ? p : ctx + "\n" + p) + " /no_think";
+    const llama_chat_message message{"user", question.c_str()};
+    const char *tmpl = llama_model_chat_template(g_model, nullptr);
+    int size = llama_chat_apply_template(tmpl, &message, 1, true, nullptr, 0);
+    if (size <= 0) { definirErro("chat template indisponivel"); return; }
+    std::vector<char> formatted(size + 1);
+    int written = llama_chat_apply_template(tmpl, &message, 1, true, formatted.data(), formatted.size());
+    if (written != size) { definirErro("falha no chat template"); return; }
+    std::string full(formatted.data(), written);
+    // Prefixo que o template oficial Qwen3 emite com enable_thinking=false.
+    full += "<think>\n\n</think>\n\n";
+    int count = -llama_tokenize(vocab, full.data(), full.size(), nullptr, 0, true, true);
+    if (count <= 0) { definirErro("tokenizacao: prompt vazio"); return; }
+    std::vector<llama_token> tokens(count);
+    if (llama_tokenize(vocab, full.data(), full.size(), tokens.data(), count, true, true) != count) {
+        definirErro("tokenizacao: tamanho inconsistente"); return;
     }
-
-    const uint32_t n_ctx = llama_n_ctx(g_ctx);
-    const int32_t maxTok = maxTokens > 0 ? maxTokens : 512;
-    if ((int32_t) tokens.size() + maxTok > (int32_t) n_ctx) {
-        int32_t sobra = (int32_t) n_ctx - maxTok - 8;
-        if (sobra < 16) sobra = 16;
-        if ((int32_t) tokens.size() > sobra) {
-            tokens.erase(tokens.begin(), tokens.end() - sobra);
+    const int limit = std::min<int>(maxTokens, llama_n_ctx(g_ctx) - std::min<int>(count, llama_n_ctx(g_ctx)));
+    if (limit < 1) { definirErro("prompt excede o contexto"); return; }
+    llama_kv_self_clear(g_ctx);
+    int rc = 0;
+    int generated = 0;
+    std::string output;
+    const char *stop = "limite";
+    for (int pos = 0; pos < count;) {
+        int n = std::min<int>(count-pos, llama_n_batch(g_ctx));
+        rc = llama_decode(g_ctx, llama_batch_get_one(tokens.data()+pos, n));
+        if (rc) break;
+        pos += n;
+    }
+    auto *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(20));
+    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.8f, 1));
+    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.7f));
+    llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    while (!rc && generated < limit && !g_cancelar.load()) {
+        llama_token tok = llama_sampler_sample(sampler, g_ctx, -1);
+        if (llama_vocab_is_eog(vocab, tok)) { stop = "EOG"; break; }
+        std::vector<char> piece(128);
+        int n = llama_token_to_piece(vocab,tok,piece.data(),piece.size(),0,false);
+        if (n < 0) {
+            piece.resize(-n);
+            n = llama_token_to_piece(vocab,tok,piece.data(),piece.size(),0,false);
+        }
+        if (n < 0) { stop = "token_to_piece"; break; }
+        output.append(piece.data(), n);
+        ++generated;
+        if (generated < limit) rc = llama_decode(g_ctx, llama_batch_get_one(&tok, 1));
+    }
+    llama_sampler_free(sampler);
+    if (rc) stop = "decode";
+    if (g_cancelar.load()) stop = "cancelado";
+    int delivered = 0;
+    if (!output.empty() && !rc) {
+        auto cls = env->GetObjectClass(onChunk);
+        auto invoke = env->GetMethodID(cls, "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        if (invoke) {
+            std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
+            try {
+                auto chars = conv.from_bytes(output);
+                auto js = env->NewString(reinterpret_cast<const jchar *>(chars.data()), chars.size());
+                if (js) {
+                    env->CallObjectMethod(onChunk, invoke, js);
+                    if (!env->ExceptionCheck()) delivered = chars.size();
+                }
+            } catch (const std::range_error &) { stop = "UTF-8"; }
         }
     }
-    if (tokens.empty()) { env->DeleteLocalRef(ftype); return; }
-
-    llama_batch batch = llama_batch_init((int32_t) tokens.size(), 0, 1);
-    if (!batch.token) { env->DeleteLocalRef(ftype); return; }
-
-    for (int32_t i = 0; i < (int32_t) tokens.size(); ++i) {
-        batch.token[i] = tokens[(size_t) i];
-        batch.pos[i] = i;
-        batch.n_seq_id[i] = 1;
-        batch.seq_id[i][0] = 0;
-        batch.logits[i] = (i == (int32_t) tokens.size() - 1) ? 1 : 0;
-    }
-    batch.n_tokens = (int32_t) tokens.size();
-
-    if (llama_decode(g_ctx, batch) != 0) {
-        llama_batch_free(batch);
-        env->DeleteLocalRef(ftype);
-        definirErro("falha ao processar o prompt (llama_decode)");
-        return;
-    }
-
-    llama_sampler * smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
-    llama_sampler_chain_add(smpl, llama_sampler_init_top_p(0.95f, 1));
-    llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.7f));
-    llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-
-    int32_t n_past = (int32_t) tokens.size();
-    for (int32_t i = 0; i < maxTok && !g_cancelar.load(); ++i) {
-        llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
-        llama_sampler_accept(smpl, tok);
-        if (llama_vocab_is_eog(vocab, tok)) break;
-
-        char buf[256];
-        const int len = llama_token_to_piece(vocab, tok, buf, (int32_t) sizeof buf, 0, true);
-        if (len > 0) {
-            const std::string piece(buf, (size_t) len);
-            jstring js = JStr(env, piece.c_str());
-            env->CallObjectMethod(onChunk, inv, js);
-            env->DeleteLocalRef(js);
-            if (env->ExceptionCheck()) { env->ExceptionClear(); break; }
-        }
-
-        batch.token[0] = tok;
-        batch.pos[0] = n_past++;
-        batch.n_seq_id[0] = 1;
-        batch.seq_id[0][0] = 0;
-        batch.logits[0] = 1;
-        batch.n_tokens = 1;
-        if (llama_decode(g_ctx, batch) != 0) break;
-    }
-
-    llama_sampler_free(smpl);
-    llama_batch_free(batch);
-    env->DeleteLocalRef(ftype);
+    g_ultimoErro = "prompt=" + std::to_string(count) + " decode=" + std::to_string(rc) +
+        " tokens=" + std::to_string(generated) + " fim=" + stop + " caracteres=" + std::to_string(delivered);
+    LOGI("%s", g_ultimoErro.c_str());
 }
 
 #else // !HUGO_HAVE_LLAMA — stub honesto: nunca finge sucesso.
@@ -358,7 +356,7 @@ jstring implAbi(JNIEnv * env, jclass) { return JStr(env, abiAtual()); }
 
 jstring implVersaoMotor(JNIEnv * env, jclass) {
 #ifdef HUGO_HAVE_LLAMA
-    return JStr(env, "llama.cpp embutido");
+    return JStr(env, "llama.cpp embutido " HUGO_LLAMA_TREE);
 #else
     return JStr(env, "stub (sem motor)");
 #endif

@@ -42,9 +42,9 @@ class HugoApp : Application() {
         appScope.launch { Diagnostico.registrarUltimaSaida(this@HugoApp) }
         // Autoteste da ponte JNI: invoca os métodos nativos de verdade e registra
         // `HUGO_SELFTEST jni=OK` no logcat. O CI exige esse marcador antes de publicar.
-        appScope.launch { AutotesteJni.executar() }
+        
         // Autoteste REAL de inferência com o modelo já baixado (uma vez por versão).
         // Registra cada etapa e o motivo exato de qualquer falha.
-        appScope.launch { AutotesteInferencia.executarSeNecessario(core) }
+        appScope.launch { synchronized(core.models) { AutotesteJni.executar() }; AutotesteInferencia.executarSeNecessario(core) }
     }
 }

@@ -20,7 +20,15 @@ diagnostics
 adb shell am force-stop "$pkg"
 adb shell input keyevent HOME
 adb shell wm dismiss-keyguard
-adb install -r Hugo-AI-v0.1.15.apk
+adb install -r Hugo-AI-v0.1.16.apk
+adb shell run-as "$pkg" mkdir -p files/modelos
+for size in 1.7 4; do
+  name="Qwen3-${size}B"
+  dest="qwen3-${size/./-}b-q4_k_m.gguf"
+  curl -fsSL --retry 3 "https://huggingface.co/ggml-org/$name-GGUF/resolve/main/$name-Q4_K_M.gguf" -o model.gguf
+  adb exec-in run-as "$pkg" sh -c "'cat > files/modelos/$dest'" < model.gguf
+  rm model.gguf
+done
 adb logcat -c
 adb shell am start -W -n "$component" | tee launch.log
 grep -F 'Status: ok' launch.log
@@ -48,6 +56,45 @@ wait_ui() {
   cat window.xml
   return 1
 }
+for attempt in {1..150}; do
+  if adb shell run-as "$pkg" cat files/autoteste_inferencia.txt > infer.txt 2>/dev/null && grep -q 'Tempo total' infer.txt; then break; fi
+  sleep 4
+done
+cat infer.txt
+test "$(grep -c '^OK:' infer.txt)" = 2
+tap_control() {
+  ui
+  read -r x y < <(python3 - "$1" <<'PY'
+import sys,re,xml.etree.ElementTree as ET
+key=sys.argv[1]
+n=next(n for n in ET.parse('window.xml').iter('node') if key in (n.get('class'),n.get('content-desc'),n.get('text')))
+l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+print((l+r)//2,(t+b)//2)
+PY
+)
+  adb shell input tap "$x" "$y"
+}
+for pair in 'Qual%se%sa%scapital%sdo%sBrasil? Brasília' 'Qual%se%sa%scapital%sda%sFranca? Paris'; do
+  read -r question expected <<< "$pair"
+  tap_control android.widget.EditText
+  adb shell input text "$question"
+  adb shell input keyevent 4
+  tap_control 'Enviar mensagem'
+  for attempt in {1..60}; do
+    ui
+    if python3 - "$expected" <<'PY'
+import sys,xml.etree.ElementTree as ET
+expected=sys.argv[1].casefold()
+texts=[n.get('text','') for n in ET.parse('window.xml').iter('node')]
+found=any(expected in s.casefold() for s in texts)
+if found: print("Chat:",[s for s in texts if expected in s.casefold()][:2])
+raise SystemExit(0 if found else 1)
+PY
+    then break; fi
+    if [ "$attempt" = 60 ]; then exit 1; fi
+    sleep 2
+  done
+done
 for attempt in {1..8}; do
   ui
   if python3 - <<'CHECK'

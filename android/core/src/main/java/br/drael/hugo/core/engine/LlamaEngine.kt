@@ -22,6 +22,8 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
 
     override fun carregar(caminhoModelo: String): Boolean {
         if (!disponivel()) return false
+        if (caminhoAtual == caminhoModelo && pronto()) return true
+        caminhoAtual = null
         val f = File(caminhoModelo)
         if (!f.exists() || f.length() == 0L) return false
 

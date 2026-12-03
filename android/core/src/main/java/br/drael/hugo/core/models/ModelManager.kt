@@ -347,7 +347,7 @@ class ModelManager(private val ctx: Context) {
                 if (testeFuncional()) { ultimoErro = ""; return m }
                 e.descarregar()
                 _carregadoAtual.value = null
-                ultimoErro = "${m.nome} carregou, mas não conseguiu gerar texto"
+                ultimoErro = "${m.nome} · ${e.ultimoErro}"
             } else {
                 val detalhe = e.ultimoErro
                 ultimoErro = if (detalhe.isNullOrBlank())
@@ -362,7 +362,7 @@ class ModelManager(private val ctx: Context) {
     /** Teste funcional mínimo: o motor precisa produzir ao menos um caractere. */
     private fun testeFuncional(): Boolean = try {
         val sb = StringBuilder()
-        engineRef?.completar("Responda apenas: ok", emptyList(), maxTokens = 24) { sb.append(it) }
+        engineRef?.completar("Responda apenas: ok", emptyList(), maxTokens = 96) { sb.append(it) }
         sb.isNotBlank()
     } catch (e: Throwable) { false }
 
@@ -370,7 +370,7 @@ class ModelManager(private val ctx: Context) {
      * Prepara e ativa um modelo já baixado, sem exigir nada do usuário.
      * Emite cada etapa para a janela acessível.
      */
-    fun prepararEAtivar(id: String, aoEtapa: (String) -> Unit = {}): Boolean {
+    @Synchronized fun prepararEAtivar(id: String, aoEtapa: (String) -> Unit = {}): Boolean {
         val m = todos.firstOrNull { it.id == id } ?: return false
         fun etapa(t: String) {
             val base = _progresso.value[id] ?: Progresso(id, m.nome, iniciado = true, concluido = true)
