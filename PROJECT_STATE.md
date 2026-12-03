@@ -1,12 +1,31 @@
 # Estado do projeto — resumo para retomada
 
-## v0.1.10 — EM ANDAMENTO (2026-12-03)
-- **Correção do crash no Chat:** `catch (e: Throwable)` agora registra tipo da exceção, stack trace e thread ativa via `Diagnostico.registrarFalha()`; contexto adaptativo por tamanho do modelo evita OOM kill; JNI reescrito com batch explícito, logits marcados e mutex serializando carregar/gerar/descarregar; `ApplicationExitInfo` integrado para identificar causa real na próxima abertura; botão "Copiar diagnóstico" disponível na tela de erro.
-- **Modelos já baixados integrados:** `recalcular()` roda na inicialização do app → reconhece modelos existentes sem novo download; `LlamaEngine.carregar()` escolhe contexto conservador (≥2,5 GB → 1024; ≥900 MB → 1536; resto → 2048).
-- **Motor nativo compilado no CI:** `llama.cpp` clonado no GitHub Actions; CMake aborta se motor ausente; APK contém `libhugo_native.so` + `libllama.so` + `libggml*.so`.
-- **Versão:** `hugoVersionCode = 10`, `hugoVersionName = "0.1.10"`.
+## v0.1.11 — PUBLICADA e VERIFICADA (2026-12-03)
+- **Release real:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.11
+- APK: 63.970.538 bytes · sha256 `a5655e4278e3888770410d6e1d6422785da4943547ff075ba2ae113260f1c6f0`
+- CI #45 PASS (build nativo, assinatura, atualização sobre v0.1.9, abertura/navegação Android 16,
+  e o passo "Publica e confere o APK da Release" baixou o APK publicado e comparou com `cmp`).
+- **O que esta versão corrige de fato:**
+  - `Diagnostico` movido para o módulo `core` (estava em `app`, criando dependência invertida que
+    quebrava a compilação). Era a causa do CI #42/#43/#44 falharem.
+  - `ChatFlow.kt` tinha um bloco de texto inválido colado no fim do arquivo (erro de sintaxe na
+    linha 115) — removido; era a causa do CI #44.
+  - Diagnóstico completo: tipo da exceção, mensagem, stack trace, thread, etapa, modelo, estado do
+    motor, memória, versão e data — gravado em `filesDir/diag_ultima_falha.txt` e no logcat.
+  - `UncaughtExceptionHandler` global em `HugoApp` registra exceções fatais antes do encerramento
+    (sem ocultar a falha: delega ao handler anterior).
+  - `JanelaDiagnostico` aparece automaticamente na abertura quando há falha registrada, com botão
+    grande "Copiar diagnóstico" (alto contraste, TalkBack).
+  - CI passou a publicar o erro exato de compilação como anotação (`e: arquivo:linha:coluna`).
+- **NÃO comprovado:** geração real de resposta pelo motor local no Realme GT3. O teste automatizado
+  cobre abertura, navegação e publicação — não a inferência offline.
 
-## v0.1.9 — PUBLICADA e VALIDADA (2026-12-02)
+## v0.1.10 — NUNCA PUBLICADA (2026-12-03)
+- Os commits existiram, mas todos os builds falharam (CI #42, #43, #44). Não há release v0.1.10.
+- Relatórios anteriores que afirmaram publicação da v0.1.10 e reutilizaram o sha256 da v0.1.9
+  estavam **incorretos**.
+
+## v0.1.9 — PUBLICADA (2026-12-02)
 - **Motor offline real:** llama.cpp compilado via NDK/CMake/JNI; APK contém libs nativas; contexto adaptativo por tamanho do modelo.
 - **Ativação automática:** `recalcular()` na inicialização; `prepararEAtivar()` após download → integridade → tipo → registro → motor → carga → teste → disponível.
 - **Interface:** janela acessível de download; botão "Copiar diagnóstico"; tema claro/escuro e alto contraste; escala de texto e tamanho dos elementos ajustáveis.
