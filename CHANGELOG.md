@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.1.12] — correção da ponte JNI (2026-12-03)
+### Corrigido (Chat não respondia — causa real, com evidência do dispositivo)
+- **`java.lang.UnsatisfiedLinkError: No implementation found for long
+  br.drael.hugo.core.engine.LlamaEngine.nativoCarregar(java.lang.String, int)`.**
+  Os métodos nativos são declarados em objetos Kotlin (`LlamaEngine.Native`, `HwProbe.Native`) com
+  `@JvmStatic`; o compilador gera o método **nativo na classe externa**, então o ART procura
+  `Java_br_drael_hugo_core_engine_LlamaEngine_nativoCarregar`. O C++ exportava
+  `..._LlamaEngine_00024Companion_nativoCarregar` — e o objeto se chama `Native`, não `Companion`.
+  Nenhum símbolo batia: o motor local **nunca** foi encontrado em nenhuma versão anterior.
+- **Correção:** registro explícito em `JNI_OnLoad` com `RegisterNatives` (em `LlamaEngine` e
+  `LlamaEngine$Native`, `HwProbe` e `HwProbe$Native`) — imune a nomes gerados pelo compilador —
+  mais os símbolos exportados com os dois nomes possíveis.
+- **Stub honesto:** sem llama.cpp, as implementações devolvem -1/false; nunca fingem sucesso.
+
+### Adicionado
+- **`AutotesteJni`** (`core/diag`): invoca de verdade `nativoPronto`, `nativoCarregar`,
+  `nativoDescarregar` e `nativoCancelar` na inicialização e grava `HUGO_SELFTEST jni=OK` no logcat.
+- **CI — símbolos JNI:** `llvm-nm -D` no `libhugo_native.so` **extraído do APK** exige `JNI_OnLoad`
+  e os 5 métodos de `LlamaEngine` + `vulkanInfo`. Build falha se algum faltar.
+- **CI — autoteste obrigatório:** o teste de fumaça falha se `jni=OK` não aparecer no logcat.
+- **ABI `x86_64`** no APK (além de `arm64-v8a`): o emulador do CI é x86_64 e, com APK arm64-only,
+  a biblioteca nativa nunca carregava — por isso o `UnsatisfiedLinkError` passou despercebido por
+  quatro versões.
+
+### Testado
+- CI #46 PASS. Release publicada com asset `uploaded` (68.267.752 bytes).
+
+### Pendente
+- Geração real de tokens com modelo GGUF no Realme GT3 (porta de entrada para a v0.2).
+
 ## [0.1.10] — diagnóstico aprimorado e proteção de memória (2026-12-03)
 ### Corrigido (crash no Chat com diagnóstico insuficiente)
 - **Causa raiz:** exceção não tratada no código Kotlin durante envio de mensagem; PSS/RSS zero indicava crash nativo ou OOM kill antes que o handler Kotlin pudesse registrar.

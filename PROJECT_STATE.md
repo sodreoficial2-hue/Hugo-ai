@@ -1,5 +1,24 @@
 # Estado do projeto — resumo para retomada
 
+## v0.1.12 — PUBLICADA e VERIFICADA (2026-12-03)
+- **Release:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.12
+- APK: 68.267.752 bytes · sha256 `0a4490d633f723b20f9d8bfbe81b1d44d7b227b3c8fb45110e3fd5c40a0224c4`
+- CI #46 PASS.
+- **Causa raiz do Chat sem resposta (evidência do dispositivo):**
+  `UnsatisfiedLinkError: No implementation found for long ...LlamaEngine.nativoCarregar(String, int)`.
+  O C++ exportava `Java_..._LlamaEngine_00024Companion_nativoCarregar`, mas `@JvmStatic` gera o
+  método nativo na **classe externa**, então o ART procura `Java_..._LlamaEngine_nativoCarregar`.
+  Como o companion se chama `Native` (e não `Companion`), nenhum dos dois nomes batia. O motor
+  local **nunca** funcionou em nenhuma versão — o erro só aparecia ao enviar mensagem.
+- **Correção:** `RegisterNatives` em `JNI_OnLoad` (nas classes `LlamaEngine` e `LlamaEngine$Native`,
+  `HwProbe` e `HwProbe$Native`) + símbolos exportados com os dois nomes possíveis.
+- **Guarda no CI:** `llvm-nm -D` no `libhugo_native.so` extraído do APK exige os 7 símbolos JNI;
+  `AutotesteJni` grava `HUGO_SELFTEST jni=OK` e o teste de fumaça **falha** sem esse marcador.
+- **ABI:** o APK passou a incluir `x86_64` além de `arm64-v8a`, para o emulador do CI conseguir
+  carregar a lib nativa. Antes ele era arm64-only e o teste nunca exercitava o motor.
+- **NÃO comprovado:** geração real de tokens com um modelo GGUF. O autoteste prova a ligação
+  Kotlin<->C++, não a inferência completa.
+
 ## v0.1.11 — PUBLICADA e VERIFICADA (2026-12-03)
 - **Release real:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.11
 - APK: 63.970.538 bytes · sha256 `a5655e4278e3888770410d6e1d6422785da4943547ff075ba2ae113260f1c6f0`
