@@ -1,5 +1,21 @@
 # Estado do projeto — resumo para retomada
 
+## v0.1.13 — PUBLICADA e VERIFICADA (2026-12-03)
+- **Release:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.13
+- APK: 68.300.520 bytes · sha256 `0a466839e1d18af387012b1638b733f394e776d8d9f99706a57584802478fe99`
+- CI #47 PASS (build + teste de fumaça com `jni=OK` + publicação com `cmp` byte a byte).
+- **Falha da v0.1.12 (evidência do dispositivo):** o app encerrava em "carregando modelo local"
+  **sem stack trace** — `diag_ultima_falha.txt` vazio, ou seja, o handler global nunca rodou.
+  Isso indica morte do processo em código nativo (SIGABRT/SIGSEGV), que `catch(Throwable)` não pega.
+- **Correções da v0.1.13:**
+  - `validarGguf()` confere tamanho e magic `GGUF` **antes** de chamar `llama_model_load_from_file`
+    (um GGUF truncado fazia o llama.cpp abortar o processo).
+  - `llama_backend_init()` chamado uma única vez (protegido por `atomic`).
+  - `catch (const std::exception&)` em toda a carga, com motivo legível em `nativoUltimoErro()`.
+  - Seleção de modelo passou a priorizar o **mais leve** (Qwen3 1.7B), não o maior.
+  - Diagnóstico agora mostra motor embutido/stub, ABI da biblioteca, autoteste JNI e último erro.
+- **AINDA NÃO COMPROVADO:** geração real de tokens com um GGUF no aparelho físico.
+
 ## v0.1.12 — PUBLICADA e VERIFICADA (2026-12-03)
 - **Release:** https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.12
 - APK: 68.267.752 bytes · sha256 `0a4490d633f723b20f9d8bfbe81b1d44d7b227b3c8fb45110e3fd5c40a0224c4`
