@@ -265,7 +265,7 @@ void implCompletar(JNIEnv * env, jclass, jstring prompt, jstring contexto,
         definirErro("tokenizacao: tamanho inconsistente"); return;
     }
     const int limit = std::min<int>(maxTokens, llama_n_ctx(g_ctx) - std::min<int>(count, llama_n_ctx(g_ctx)));
-    if (limit < 1) { definirErro("prompt excede o contexto"); return; }
+    if (limit < 1) { definirErro("fim=contexto tokens=0: prompt excede o contexto"); return; }
     llama_kv_self_clear(g_ctx);
     int rc = 0;
     int generated = 0;
@@ -275,7 +275,7 @@ void implCompletar(JNIEnv * env, jclass, jstring prompt, jstring contexto,
     auto invoke = env->GetMethodID(cls, "invoke", "(Ljava/lang/Object;)Ljava/lang/Object;");
     if (!invoke) return;
     std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
-    const char *stop = "limite";
+    const char *stop = limit < maxTokens ? "contexto" : "limite";
     for (int pos = 0; pos < count;) {
         int n = std::min<int>(count-pos, llama_n_batch(g_ctx));
         rc = llama_decode(g_ctx, llama_batch_get_one(tokens.data()+pos, n));
@@ -316,7 +316,8 @@ void implCompletar(JNIEnv * env, jclass, jstring prompt, jstring contexto,
         if (generated < limit) rc = llama_decode(g_ctx, llama_batch_get_one(&tok, 1));
     }
     llama_sampler_free(sampler);
-    if (rc) stop = "decode";
+    if (rc) stop = rc == 1 ? "recursos" : "decode";
+    if (!output.empty() && !rc && !g_cancelar.load() && std::string(stop) == "EOG") stop = "UTF-8";
     if (g_cancelar.load()) stop = "cancelado";
     g_ultimoErro = "prompt=" + std::to_string(count) + " decode=" + std::to_string(rc) +
         " tokens=" + std::to_string(generated) + " fim=" + stop + " caracteres=" + std::to_string(delivered);

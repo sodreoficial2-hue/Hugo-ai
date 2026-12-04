@@ -37,7 +37,16 @@ class ChatFlow(private val core: HugoCore) {
     @Volatile private var interrompido = false
     @Volatile private var gerando = false
 
+    val incompleta = MutableStateFlow("")
+    private var perguntaPendente = ""
+
+    fun continuar() {
+        if (_ocupado.value || incompleta.value.isBlank()) return
+        iniciar(perguntaPendente, _mensagens.value.lastOrNull()?.texto.orEmpty(), true)
+    }
+
     fun novaConversa() {
+        incompleta.value = ""
         _mensagens.value = emptyList()
     }
 
@@ -47,9 +56,13 @@ class ChatFlow(private val core: HugoCore) {
         if (gerando) core.engines.cancelar()
     }
 
-    fun enviar(texto: String) {
+    fun enviar(texto: String) = iniciar(texto, "", false)
+
+    private fun iniciar(texto: String, anterior: String, retomando: Boolean) {
         if (texto.isBlank() || _ocupado.value) return
-        _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario")
+        if (!retomando) _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario")
+        incompleta.value = ""
+        perguntaPendente = texto
         _ocupado.value = true
         interrompido = false
         metrica.value = ""
@@ -58,6 +71,7 @@ class ChatFlow(private val core: HugoCore) {
             try {
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "buscando memória"
                 val contexto = core.memory.buscar(texto, k = 4)
+                var pendencia = ""
                 val decisao = core.router.decidir(texto)
 
                 // 1) Motor local (llama.cpp) — prioridade quando pronto.
@@ -67,8 +81,12 @@ class ChatFlow(private val core: HugoCore) {
                     val rota = ModeloRouter.escolher(texto, core.settings.modoResposta)
                     if (interrompido) return@launch
                     val m = core.models.motorProntoParaChat(rota.modelo)
+                    if (m == null && retomando) {
+                        incompleta.value = "Resposta incompleta: motor local indisponível."
+                        return@launch
+                    }
                     if (m == null) null to "" else {
-                        val buffer = StringBuilder()
+                        val buffer = StringBuilder(anterior)
                         var primeiro = 0L
                         var ultimo = 0L
                         gerando = true
@@ -88,46 +106,90 @@ class ChatFlow(private val core: HugoCore) {
                                     ultimo = agora
                                 }
                             }
-                            fun gerar(pedido: String, memoria: List<String>, limite: Int): Int {
-                                core.engines.completar(pedido, memoria, limite, ::receber)
-                                return Regex("""\btokens=(\d+)""").find(core.engines.ultimoErro)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                            }
-                            var tokens = gerar(texto, contexto, rota.limite)
-                            val primeiroFim = core.engines.ultimoErro
-                            var continuou = false
-                            if (!interrompido && ListaPendente.detectar(buffer.toString(), primeiroFim)) {
-                                val anterior = buffer.toString().trimEnd()
-                                val pedido = """Pedido original: ${texto.takeLast(1200)}
-                                    |Trecho já exibido: ${anterior.takeLast(800)}
-                                    |Escreva agora os itens prometidos para o pedido original. Comece pelo primeiro item, sem repetir a introdução. Seja breve.""".trimMargin()
-                                if (!interrompido) {
-                                    buffer.append("\n\n")
-                                    tokens += gerar(pedido, emptyList(), rota.limite)
-                                    continuou = true
+                            var tokens = 0
+                            var motivo = "erro técnico"
+                            var continuou = retomando
+                            var etapas = 0
+                            val historico = _mensagens.value.dropLast(if (retomando) 2 else 1)
+                                .takeLast(2).map { "${it.autor}: ${it.texto.takeLast(240)}" }
+                            while (!interrompido && tokens < rota.total && etapas < 4) {
+                                val prefixo = buffer.toString()
+                                val retomar = prefixo.isNotBlank()
+                                val pedido = if (!retomar) texto else
+                                    "Pedido: ${texto.take(700)}\nTrecho já entregue: ${prefixo.takeLast(700)}\n" +
+                                    "Continue exatamente de onde parou. Escreva apenas conteúdo novo até concluir."
+                                val memoria = if (retomar) emptyList() else historico + contexto
+                                val limite = minOf(rota.total - tokens, if (etapas == 0) rota.limite else rota.limite * 2)
+                                val inicioTrecho = StringBuilder()
+                                var juntou = !retomar
+                                fun juntar() {
+                                    val trecho = inicioTrecho.toString().trimStart()
+                                    if (trecho.isEmpty()) return
+                                    val max = minOf(prefixo.length, trecho.length)
+                                    val iguais = (max downTo 3).firstOrNull { prefixo.endsWith(trecho.take(it)) } ?: 0
+                                    val novo = trecho.drop(iguais)
+                                    if (novo.isEmpty()) return
+                                    receber((if (iguais == 0) "\n" else "") + novo)
+                                    juntou = true
                                 }
+                                try {
+                                    core.engines.completar(pedido, memoria, limite) { parte ->
+                                        if (juntou) receber(parte) else {
+                                            inicioTrecho.append(parte)
+                                            if (inicioTrecho.length >= 80) juntar()
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    if (!juntou) juntar()
+                                    pendencia = e.message ?: "erro técnico"
+                                    break
+                                }
+                                if (!juntou) juntar()
+                                val diag = core.engines.ultimoErro
+                                val novos = Regex("""\btokens=(\d+)""").find(diag)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                                tokens += novos
+                                etapas++
+                                motivo = Regex("""\bfim=(\S+)""").find(diag)?.groupValues?.get(1) ?: "erro técnico"
+                                if (interrompido || motivo == "cancelado") break
+                                val promete = ListaPendente.detectar(buffer.toString(), diag)
+                                if (motivo == "EOG" && !promete && buffer.length > prefixo.length) {
+                                    pendencia = ""
+                                    break
+                                }
+                                pendencia = when (motivo) {
+                                    "contexto" -> "limite de contexto"
+                                    "limite" -> "limite de geração"
+                                    "decode" -> "falha de decodificação"
+                                    "recursos" -> "recursos insuficientes"
+                                    "EOG" -> "resposta sem conclusão"
+                                    else -> motivo
+                                }
+                                if (motivo !in setOf("limite", "contexto", "EOG") || novos == 0 ||
+                                    buffer.length <= prefixo.length || SystemClock.elapsedRealtime()-inicio > 120000L) break
+                                continuou = true
                             }
+                            if (interrompido) motivo = "cancelado"
                             val resposta = buffer.toString().trimEnd()
-                            val motivo = Regex("""\bfim=(\S+)""").find(core.engines.ultimoErro)?.groupValues?.get(1) ?: "?"
                             val fim = SystemClock.elapsedRealtime()
                             
                             val taxa = 1000.0 * tokens / (fim - inicioGeracao).coerceAtLeast(1)
-                            metrica.value = "${m.nome} · primeiro texto ${if (primeiro == 0L) "—" else "${primeiro-inicio} ms"} · ${"%.1f".format(taxa)} tokens/s · total ${fim-inicio} ms · fim: $motivo"
-                            android.util.Log.i("HugoRota", "modelo=${m.id} tokens=$tokens interrompido=$interrompido continuou=$continuou")
+                            metrica.value = "${m.nome} · primeiro texto ${if (primeiro == 0L) "—" else "${primeiro-inicio} ms"} · ${"%.1f".format(taxa)} tokens/s · total ${fim-inicio} ms · $tokens tokens · fim: $motivo"
+                            android.util.Log.i("HugoRota", "modelo=${m.id} tokens=$tokens interrompido=$interrompido continuou=$continuou etapas=$etapas fim=$motivo primeiroMs=${primeiro-inicio} taxa=$taxa")
                             m to resposta
                         } finally { gerando = false }
                     }
                 }
                 if (interrompido) {
-                    if (resposta.isNotBlank()) responder(resposta)
+                    if (resposta.isNotBlank()) finalizar(resposta, retomando)
                     return@launch
                 }
                 if (motor != null) {
                     br.drael.hugo.core.diag.Diagnostico.modeloSelecionado = "${motor.nome} (${motor.id})"
                     br.drael.hugo.core.diag.Diagnostico.estadoMotor = "local pronto"
                     br.drael.hugo.core.diag.Diagnostico.etapaAtual = "gerando resposta local"
-                    check(resposta.isNotBlank()) { core.engines.ultimoErro }
-                    br.drael.hugo.core.diag.Diagnostico.etapaAtual = "concluído"
-                    responder(resposta)
+                    if (pendencia.isNotEmpty()) incompleta.value = "Resposta incompleta: $pendencia."
+                    br.drael.hugo.core.diag.Diagnostico.etapaAtual = if (pendencia.isEmpty()) "concluído" else pendencia
+                    finalizar(resposta, retomando)
                     core.memory.auditoria.gravar("chat", "local (${decisao.alvo}) · ${motor.id}")
                     return@launch
                 }
@@ -179,6 +241,11 @@ class ChatFlow(private val core: HugoCore) {
                 _ocupado.value = false
             }
         }
+    }
+
+    private fun finalizar(texto: String, retomando: Boolean) {
+        if (retomando) _mensagens.value = _mensagens.value.dropLast(1) + Mensagem(texto)
+        else responder(texto)
     }
 
     private fun responder(t: String, erro: Boolean = false) {

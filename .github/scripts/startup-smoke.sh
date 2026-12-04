@@ -39,7 +39,7 @@ adb root
 adb wait-for-device
 adb shell restorecon -RF /data/user/0/br.drael.hugo/files
 adb shell run-as "$pkg" ls -lZ files/modelos
-adb install --no-incremental -r Hugo-AI-v0.1.18.apk
+adb install --no-incremental -r Hugo-AI-v0.1.19.apk
 adb shell am force-stop "$pkg"
 # Marcadores do dispositivo descartável do CI.
 adb shell run-as "$pkg" rm -f files/autoteste_inferencia.txt files/autoteste_versao.txt
@@ -95,6 +95,8 @@ PY
 )
   adb shell input tap "$x" "$y"
 }
+adb shell svc wifi disable
+adb shell svc data disable
 tap_control android.widget.EditText
 adb shell input text 'Explique%spasso%sa%spasso%scomo%sfunciona%sum%scomputador.'
 adb shell input keyevent 4
@@ -132,6 +134,24 @@ done
 adb logcat -d -s HugoRota:I > rota.log
 grep -E 'modelo=qwen3-4b.*interrompido=true' rota.log
 grep -E 'modelo=qwen3-1-7b.*interrompido=false' rota.log
+wait_ui 'Enviar mensagem'
+tap_control android.widget.EditText
+adb shell input text 'Escreva%sa%slista%scompleta%sdos%snumeros%sde%s1%sate%s120,%sem%sordem,%sseparados%spor%svirgulas,%ssem%spular%snenhum.'
+adb shell input keyevent 4
+tap_control 'Enviar mensagem'
+for tentativa in {1..240}; do
+  adb logcat -d -s HugoRota:I > longa.log
+  if grep -Eq 'tokens=[0-9]+ interrompido=false continuou=true etapas=[2-4]' longa.log; then break; fi
+  sleep 2
+done
+python3 - <<'PY'
+import re
+rows = open('longa.log').read().splitlines()
+row = next(x for x in rows if re.search(r'interrompido=false continuou=true etapas=[2-4]', x))
+assert int(re.search(r'tokens=(\d+)', row)[1]) > 192, row
+print('Resposta longa offline:', row)
+PY
+wait_ui 'Enviar mensagem'
 for attempt in {1..8}; do
   ui
   if python3 - <<'CHECK'

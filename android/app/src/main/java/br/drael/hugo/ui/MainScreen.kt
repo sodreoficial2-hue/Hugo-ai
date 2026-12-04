@@ -230,6 +230,7 @@ fun MainScreen(core: HugoCore, activity: Activity) {
 fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
     val mensagens by core.chat.mensagens.collectAsState(initial = emptyList())
     val parcial by core.chat.parcial.collectAsState()
+    val incompleta by core.chat.incompleta.collectAsState()
     val metrica by core.chat.metrica.collectAsState()
     val modos = br.drael.hugo.core.router.ModeloRouter.modos
     var modo by remember { mutableStateOf(settings.modoResposta) }
@@ -278,6 +279,10 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                     })
                 }
             }
+        }
+        if (!ocupado && incompleta.isNotBlank()) {
+            Text(incompleta)
+            OutlinedButton(onClick = { core.chat.continuar() }) { Text("Continuar resposta") }
         }
         if (metrica.isNotBlank()) Text(metrica, style = MaterialTheme.typography.bodySmall)
         LazyColumn(
