@@ -33,20 +33,20 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             Text(label + if (mode == id) " selecionado" else "")
         }
     }
-    val builtin = registry.catalogo.filter { it.id in setOf("gemini","openrouter","cloudflare") }
+    val builtin = registry.catalogo.filter { it.id in setOf("gemini","gemini-openai","openrouter","cloudflare","groq","cerebras","nvidia","mistral","huggingface") }
     val choices = builtin.map { it.id to it.nome } + entries.filter { e -> builtin.none { it.id == e.id } }.map { it.id to it.nome }
     choices.forEach { (id,name) -> OutlinedButton(onClick = { selected = id }) { Text(name) } }
     OutlinedButton(onClick = { selected = "custom-" + java.util.UUID.randomUUID() }) { Text("Adicionar provedor personalizado") }
     if (selected.isEmpty()) return
     key(selected) {
         val preset = builtin.find { it.id == selected }
-        val old = entries.find { it.id == selected }
+        val old = entries.find { it.id == selected } ?: entries.firstOrNull { registry.normalize(it).id == selected }
         var name by remember { mutableStateOf(old?.nome ?: preset?.nome ?: "Personalizado") }
         var address by remember { mutableStateOf(old?.url ?: preset?.urlBase.orEmpty()) }
         var account by remember { mutableStateOf(address.substringAfter("/accounts/", "").substringBefore("/").replace("ACCOUNT_ID","")) }
         var secret by remember { mutableStateOf(old?.chave.orEmpty()) }
         var model by remember { mutableStateOf(old?.modelo.orEmpty()) }
-        var active by remember { mutableStateOf(old?.ativo ?: false) }
+        var active by remember { mutableStateOf(old?.ativo ?: true) }
         var status by remember { mutableStateOf("Conexão ainda não testada") }
         var models by remember { mutableStateOf(emptyList<String>()) }
         var busy by remember { mutableStateOf(false) }
@@ -54,10 +54,11 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             if (selected == "cloudflare") "https://api.cloudflare.com/client/v4/accounts/" + account.trim() + "/ai" else address.trim(),
             model.trim(), secret.trim(), active, old?.prioridade ?: entries.size)
         fun save() {
-            val next = entries.filter { it.id != selected } + entry()
+            val next = entries.filter { it.id != selected && it.id != old?.id } + entry()
             settings.provedoresJson = registry.montarJson(next)
             entries = next
         }
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         Column {
             OutlinedTextField(name, { name = it }, label = { Text("Nome do provedor") }, readOnly = preset != null)
             if (selected == "cloudflare") OutlinedTextField(account, { account = it }, label = { Text("Identificador da conta") })
@@ -73,14 +74,27 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
                 val p = entry()
                 scope.launch {
                     try {
-                        val result = withContext(Dispatchers.IO) { registry.modelos(p) to registry.estadoConta(p) }
+                        val result = withContext(Dispatchers.IO) { registry.modelos(registry.normalize(p)) to registry.estadoConta(registry.normalize(p)) }
                         models = result.first
                         status = "Catálogo acessível. Modelos encontrados: " + models.size + ". " + result.second
-                    } catch (e: Exception) { models = emptyList(); status = "Catálogo indisponível. Confira endereço, chave e permissões." }
+                    } catch (e: Exception) { models = emptyList(); status = registry.diagnostic(e) }
                     finally { busy = false }
                 }
             }) { Text("Testar conexão e atualizar modelos") }
             Text(status)
+            OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(
+                "Hugo AI 0.1.23 · " + (preset?.nome ?: "Provedor cadastrado") + " · " + status
+            )) }) { Text("Copiar diagnóstico de conexão") }
+            if (registry.normalize(entry()).id == "groq") {
+                Text("O Groq lista modelos sem informar o plano de cobrança. Confira a organização desta chave no painel Groq antes de liberar a geração.")
+                val links = androidx.compose.ui.platform.LocalUriHandler.current
+                OutlinedButton(onClick = { links.openUri("https://console.groq.com/settings/billing") }) { Text("Conferir meu plano no Groq") }
+                OutlinedButton(enabled = secret.isNotBlank(), onClick = {
+                    registry.confirmGroq(secret.trim())
+                    status = "Plano Free confirmado por você para esta chave por 15 minutos."
+                }) { Text("Verifiquei que esta chave pertence ao plano Free sem cobrança") }
+            }
+            OutlinedButton(onClick = { model = "" }) { Text("Escolher modelo automaticamente") }
             if (selected == "cloudflare") Text("Inferência exige comprovação do plano Workers Free pela API da conta. Sem comprovação, o envio é bloqueado.")
             if (selected.startsWith("custom")) Text("Catálogo compatível com OpenAI. A geração fica bloqueada enquanto o custo for desconhecido.")
             val filtered = models.filter { model.isBlank() || it.contains(model, ignoreCase = true) }

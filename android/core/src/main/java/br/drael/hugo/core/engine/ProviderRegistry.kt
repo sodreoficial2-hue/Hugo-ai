@@ -40,6 +40,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
             "meta-llama/llama-3.1-8b-instruct:free", true, "Roteia vários modelos; modelos :free sem custo."),
         Catalogo("groq", "Groq", "https://api.groq.com/openai/v1",
             "llama-3.3-70b-versatile", true, "Inferência muito rápida (LPU); cota gratuita generosa."),
+        Catalogo("huggingface","Hugging Face","https://router.huggingface.co/v1","",true,"Franquia dependente da conta."),
         Catalogo("sambanova", "SambaNova", "https://api.sambanova.ai/v1",
             "Meta-Llama-3.1-8B-Instruct", true, "Cota gratuita de teste."),
         Catalogo("cerebras", "Cerebras", "https://api.cerebras.ai/v1",
@@ -85,6 +86,20 @@ class ProviderRegistry(private val settings: SettingsStore) {
 
     private val cooldown = java.util.concurrent.ConcurrentHashMap<String,Long>()
 
+    private var verifiedKey = ""
+    private var verifiedUntil = 0L
+    @Synchronized fun confirmGroq(key: String) {
+        verifiedKey = key
+        verifiedUntil = android.os.SystemClock.elapsedRealtime() + 15 * 60_000L
+    }
+    @Synchronized private fun verified(p: ProvedorConfig) = p.id == "groq" && p.chave.isNotBlank() &&
+        p.chave == verifiedKey && android.os.SystemClock.elapsedRealtime() < verifiedUntil
+    fun normalize(p: ProvedorConfig): ProvedorConfig {
+        val id = CloudCatalog.known(p.url) ?: return p
+        if (!p.id.startsWith("custom") && p.id != id) return p
+        return p.copy(id = id, nome = catalogo.first { it.id == id }.nome, url = CloudCatalog.compatible.getValue(id))
+    }
+    fun diagnostic(e: Exception) = CloudCatalog.diagnostic(e)
     fun configurados() = todos().filter { it.ativo && it.url.isNotBlank() }
     fun estadoConta(p: ProvedorConfig) = CloudCatalog.accountStatus(p)
     fun modelos(p: ProvedorConfig) = CloudCatalog.list(p).map { it.id }
@@ -102,7 +117,8 @@ class ProviderRegistry(private val settings: SettingsStore) {
         if (provedores.isEmpty()) throw Exception("nenhum provedor remoto configurado e ativo")
         val erros = mutableListOf<String>()
         val output = CloudCatalog.outputType(prompt)
-        for (p in provedores.take(8)) {
+        for (entry in provedores.take(8)) {
+            val p = normalize(entry)
             if ((cooldown[p.id] ?: 0L) > android.os.SystemClock.elapsedRealtime()) {
                 erros += p.nome + ": aguarde o limite de requisições"
                 continue
@@ -110,13 +126,17 @@ class ProviderRegistry(private val settings: SettingsStore) {
             try {
                 check(!cancelado()) { "Interrompido" }
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
-                check(p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
+                check(p.id in CloudCatalog.compatible || p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
                 val tipo = CloudCatalog.inputType(arquivo?.first)
-                val modelos = CloudCatalog.list(p, verifyAccount = true).filter { it.free && tipo in it.inputs && output in it.outputs }
+                val catalog = CloudCatalog.list(p, verifyAccount = true)
+                if (p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
+                if (catalog.none { it.free } && !verified(p)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
+                val modelos = catalog.filter { (it.free || verified(p)) && tipo in it.inputs && output in it.outputs }
                     .sortedByDescending { model ->
                         val coding = Regex("código|programação|kotlin|python|depur", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
                         when {
                             coding && model.id.contains("coder", true) -> 3
+                            p.id == "groq" && model.id == (if (coding || prompt.length > 500) "openai/gpt-oss-120b" else "openai/gpt-oss-20b") -> 4
                             prompt.length > 700 && model.id.contains("reason", true) -> 2
                             else -> 0
                         }
@@ -127,12 +147,12 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 val r = when (p.id) {
                     "gemini" -> RemoteProvider.gemini(p, modelo.id, prompt, historico, arquivo, cancelado, parcial)
                     "cloudflare" -> RemoteProvider.workers(p, modelo.id, prompt, historico, arquivo)
-                    else -> RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, arquivo, cancelado, parcial, output)
+                    else -> RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, arquivo, cancelado, parcial, output, groqVerified = verified(p))
                 }
                 return Resultado(r.texto, r.modelo, p.nome, r.image)
             } catch (e: Exception) {
                 if (e.message?.contains("429") == true) cooldown[p.id] = android.os.SystemClock.elapsedRealtime() + 60000L
-                erros += "${p.nome}: ${e.message}"
+                erros += p.nome + ": " + (if (e is CloudCatalog.HttpFailure) diagnostic(e) else e.message)
             }
         }
         throw Exception("todos os provedores falharam — " + erros.joinToString(" | "))

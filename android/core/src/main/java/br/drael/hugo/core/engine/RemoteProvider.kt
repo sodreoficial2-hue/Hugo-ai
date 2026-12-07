@@ -128,14 +128,16 @@ class RemoteProvider(private val settings: SettingsStore) {
             cancelado: () -> Boolean = { false },
             parcial: (String) -> Unit = {},
             output: String = "text",
-            open: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection }
+            open: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection },
+            groqVerified: Boolean = false
         ): Resultado {
             // Aceita o OpenRouter (modelos :free) e o endpoint compatível com OpenAI do
             // Google Gemini. O endereço é validado por CloudCatalog.base, que só admite
             // HTTPS em hosts conhecidos — nunca um servidor arbitrário.
             val compatGemini = urlBase.contains("generativelanguage.googleapis.com")
-            val base = CloudCatalog.base(if (compatGemini) "gemini-openai" else "openrouter", urlBase)
-            require(modelo.endsWith(":free") || (compatGemini && CloudCatalog.freeGemini(modelo))) {
+            val groq = CloudCatalog.known(urlBase) == "groq"
+            val base = CloudCatalog.base(if (groq) "groq" else if (compatGemini) "gemini-openai" else "openrouter", urlBase)
+            require(if (groq) groqVerified else if (compatGemini) CloudCatalog.freeGemma(modelo) else modelo.endsWith(":free")) {
                 "Modelo sem franquia gratuita confirmada."
             }
             val conn = open(URI("$base/chat/completions"))
@@ -175,6 +177,7 @@ class RemoteProvider(private val settings: SettingsStore) {
                 .put("temperature", 0.7)
                 .put("max_tokens", 1200)
 
+            if (groq || compatGemini) body.remove("provider")
             if (output == "image") body.put("modalities",JSONArray().put("image").put("text"))
             if (arquivo?.first == "application/pdf") body.put("plugins",
                 JSONArray().put(JSONObject().put("id","file-parser").put("pdf",JSONObject().put("engine","native"))))
@@ -182,7 +185,7 @@ class RemoteProvider(private val settings: SettingsStore) {
 
             val code = conn.responseCode
             if (code !in 200..299) {
-                error("HTTP $code")
+                throw CloudCatalog.HttpFailure(code)
             }
             if (output == "image") {
                 val response = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })

@@ -44,10 +44,40 @@ internal object CloudCatalog {
         else -> error("Formato de anexo incompatível.")
     }
 
+    val compatible = mapOf(
+        "groq" to "https://api.groq.com/openai/v1",
+        "mistral" to "https://api.mistral.ai/v1",
+        "cerebras" to "https://api.cerebras.ai/v1",
+        "nvidia" to "https://integrate.api.nvidia.com/v1",
+        "huggingface" to "https://router.huggingface.co/v1"
+    )
+    fun known(address: String) = compatible.entries.firstOrNull {
+        it.value == address.trim().trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/models")
+    }?.key
+
+    class HttpFailure(val code: Int): java.io.IOException("HTTP " + code)
+    fun diagnostic(e: Exception): String = when (e) {
+        is HttpFailure -> "HTTP " + e.code + " — " + when (e.code) {
+            401 -> "Chave ausente, inválida ou expirada."
+            403 -> "Acesso negado. Confira as permissões da chave ou as restrições da conta."
+            404 -> "Endereço ou modelo indisponível."
+            402 -> "O provedor exige créditos ou faturamento."
+            429 -> "Limite de requisições ou de franquia atingido. Tente mais tarde."
+            in 500..599 -> "Serviço temporariamente indisponível."
+            else -> "O provedor recusou a solicitação."
+        }
+        is java.net.SocketTimeoutException -> "Tempo de conexão esgotado."
+        is java.io.IOException -> "Falha de rede. Confira a internet e tente novamente."
+        is org.json.JSONException -> "O serviço respondeu em formato de catálogo incompatível."
+        is IllegalArgumentException -> "Endereço ou configuração do provedor inválidos."
+        else -> "Não foi possível concluir a verificação."
+    }
+
     fun base(id: String, address: String): String {
-        val uri = URI(address.trim().trimEnd('/').removeSuffix("/chat/completions"))
+        val uri = URI(address.trim().trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/models"))
         require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&
             uri.query == null && uri.fragment == null) { "Configure um endereço HTTPS válido." }
+        compatible[id]?.let { require(uri.toString() == it) }
         when (id) {
             "openrouter" -> require(uri.toString() == "https://openrouter.ai/api/v1")
             "gemini" -> require(uri.toString() == "https://generativelanguage.googleapis.com/v1beta")
@@ -82,18 +112,7 @@ internal object CloudCatalog {
     }
 
     fun accountStatus(p: ProviderRegistry.ProvedorConfig): String {
-        if (p.id == "gemini" || p.id == "gemini-openai") {
-            // Teste real e acessível: consulta o catálogo com a chave informada.
-            // Nunca devolve nem registra a chave.
-            check(p.chave.isNotBlank()) { "Cadastre a chave do Google Gemini." }
-            val modelos = list(p, verifyAccount = true).filter { it.free }
-            check(modelos.isNotEmpty()) {
-                "A chave não foi aceita ou não há modelo gratuito disponível nesta conta."
-            }
-            return "Chave válida. Modelos gratuitos disponíveis: " +
-                modelos.take(4).joinToString { it.id }
-        }
-        if (p.id != "openrouter") return "Franquia restante desconhecida."
+        if (p.id != "openrouter") return "O catálogo não informa a franquia restante."
         check(p.chave.isNotBlank()) { "Cadastre a chave do OpenRouter." }
         val conn = URI(base(p.id,p.url) + "/key").toURL().openConnection() as HttpsURLConnection
         try {
@@ -101,7 +120,7 @@ internal object CloudCatalog {
             conn.connectTimeout = 8000
             conn.readTimeout = 8000
             conn.setRequestProperty("Authorization","Bearer " + p.chave)
-            check(conn.responseCode == 200) { "Chave não validada." }
+            if (conn.responseCode != 200) throw HttpFailure(conn.responseCode)
             val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).getJSONObject("data")
             val usage = data.optDouble("usage_daily",Double.NaN)
             return if (usage.isFinite()) "Chave válida. Consumo diário informado: US$ " + usage +
@@ -125,7 +144,7 @@ internal object CloudCatalog {
                 if (p.id == "gemini") conn.setRequestProperty("x-goog-api-key", p.chave)
                 else conn.setRequestProperty("Authorization", "Bearer " + p.chave)
             }
-            check(conn.responseCode in 200..299) { "Catálogo HTTP " + conn.responseCode }
+            if (conn.responseCode !in 200..299) throw HttpFailure(conn.responseCode)
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val rows = json.getJSONArray(when(p.id) { "gemini" -> "models"; "cloudflare" -> "result"; else -> "data" })
             val freeWorkers = p.id == "cloudflare" && verifyAccount && workersFree(root,p.chave)
@@ -137,7 +156,8 @@ internal object CloudCatalog {
                     zeroPrice(id, price.keys().asSequence().associateWith { price.optString(it) })
                 if (p.id == "gemini") CloudModel(id, setOf("text","image"),
                     freeGemma(id) && "generateContent" in strings(row.optJSONArray("supportedGenerationMethods")))
-                else if (p.id == "gemini-openai") CloudModel(id, setOf("text","image"), freeGemini(id))
+                else if (p.id == "gemini-openai") CloudModel(id, setOf("text","image"), freeGemma(id))
+                else if (p.id in compatible) CloudModel(id, setOf("text"), false)
                 else if (p.id == "cloudflare") {
                     val task = row.optJSONObject("task")?.optString("name").orEmpty()
                     val inputs = when {
