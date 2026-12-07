@@ -73,13 +73,16 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
                 val p = entry()
                 scope.launch {
                     try {
-                        models = withContext(Dispatchers.IO) { registry.modelos(p) }
-                        status = "Catálogo acessível. Modelos encontrados: " + models.size
+                        val result = withContext(Dispatchers.IO) { registry.modelos(p) to registry.estadoConta(p) }
+                        models = result.first
+                        status = "Catálogo acessível. Modelos encontrados: " + models.size + ". " + result.second
                     } catch (e: Exception) { models = emptyList(); status = "Catálogo indisponível. Confira endereço, chave e permissões." }
                     finally { busy = false }
                 }
             }) { Text("Testar conexão e atualizar modelos") }
             Text(status)
+            if (selected == "cloudflare") Text("Inferência exige comprovação do plano Workers Free pela API da conta. Sem comprovação, o envio é bloqueado.")
+            if (selected.startsWith("custom")) Text("Catálogo compatível com OpenAI. A geração fica bloqueada enquanto o custo for desconhecido.")
             val filtered = models.filter { model.isBlank() || it.contains(model, ignoreCase = true) }
             filtered.take(12).forEach { id -> OutlinedButton(onClick = { model = id }) { Text(id) } }
         }

@@ -14,7 +14,7 @@ import org.json.JSONObject
  */
 class ProviderRegistry(private val settings: SettingsStore) {
 
-    data class Resultado(val texto: String, val modelo: String, val provedor: String)
+    data class Resultado(val texto: String, val modelo: String, val provedor: String, val image: String? = null)
 
     data class ProvedorConfig(
         val id: String,
@@ -81,7 +81,10 @@ class ProviderRegistry(private val settings: SettingsStore) {
         return out.sortedBy { it.prioridade }
     }
 
+    private val cooldown = java.util.concurrent.ConcurrentHashMap<String,Long>()
+
     fun configurados() = todos().filter { it.ativo && it.url.isNotBlank() }
+    fun estadoConta(p: ProvedorConfig) = CloudCatalog.accountStatus(p)
     fun modelos(p: ProvedorConfig) = CloudCatalog.list(p).map { it.id }
 
     /** Tenta cada provedor em ordem; retorna o primeiro sucesso. Lança se todos falharem. */
@@ -96,13 +99,18 @@ class ProviderRegistry(private val settings: SettingsStore) {
         val provedores = configurados().filter { settings.modoProcessamento != "manual" || it.id == settings.manual }
         if (provedores.isEmpty()) throw Exception("nenhum provedor remoto configurado e ativo")
         val erros = mutableListOf<String>()
-        for (p in provedores) {
+        val output = CloudCatalog.outputType(prompt)
+        for (p in provedores.take(8)) {
+            if ((cooldown[p.id] ?: 0L) > android.os.SystemClock.elapsedRealtime()) {
+                erros += p.nome + ": aguarde o limite de requisições"
+                continue
+            }
             try {
                 check(!cancelado()) { "Interrompido" }
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
-                check(p.id in setOf("gemini","openrouter")) { "Custo da conta desconhecido. Inferência bloqueada." }
-                val tipo = when { arquivo == null -> "text"; arquivo.first.startsWith("image/") -> "image"; else -> "file" }
-                val modelos = CloudCatalog.list(p).filter { it.free && tipo in it.inputs }
+                check(p.id in setOf("gemini","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
+                val tipo = CloudCatalog.inputType(arquivo?.first)
+                val modelos = CloudCatalog.list(p, verifyAccount = true).filter { it.free && tipo in it.inputs && output in it.outputs }
                     .sortedByDescending { model ->
                         val coding = Regex("código|programação|kotlin|python|depur", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
                         when {
@@ -114,9 +122,14 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 val modelo = modelos.firstOrNull { p.modelo.isBlank() || it.id == p.modelo }
                     ?: error("Nenhum modelo gratuito compatível")
                 check(!cancelado()) { "Interrompido" }
-                val r = if (p.id == "gemini") RemoteProvider.gemini(p, modelo.id, prompt, historico, arquivo, cancelado, parcial) else RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, arquivo, cancelado, parcial)
-                return Resultado(r.texto, r.modelo, p.nome)
+                val r = when (p.id) {
+                    "gemini" -> RemoteProvider.gemini(p, modelo.id, prompt, historico, arquivo, cancelado, parcial)
+                    "cloudflare" -> RemoteProvider.workers(p, modelo.id, prompt, historico, arquivo)
+                    else -> RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, arquivo, cancelado, parcial, output)
+                }
+                return Resultado(r.texto, r.modelo, p.nome, r.image)
             } catch (e: Exception) {
+                if (e.message?.contains("429") == true) cooldown[p.id] = android.os.SystemClock.elapsedRealtime() + 60000L
                 erros += "${p.nome}: ${e.message}"
             }
         }

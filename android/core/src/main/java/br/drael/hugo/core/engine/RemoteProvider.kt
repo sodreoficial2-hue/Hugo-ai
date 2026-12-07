@@ -14,7 +14,7 @@ import java.net.URI
  */
 class RemoteProvider(private val settings: SettingsStore) {
 
-    data class Resultado(val texto: String, val modelo: String, val origem: String = "remoto")
+    data class Resultado(val texto: String, val modelo: String, val origem: String = "remoto", val image: String? = null)
 
     fun configurado(): Boolean =
         settings.provedorUrl.isNotBlank() && settings.provedorChave.isNotBlank() &&
@@ -28,6 +28,46 @@ class RemoteProvider(private val settings: SettingsStore) {
         chamar(settings.provedorUrl, settings.provedorChave, settings.provedorModelo, prompt, contexto, historico)
 
     companion object {
+        internal fun workers(p: ProviderRegistry.ProvedorConfig, model: String, prompt: String,
+            history: List<Pair<String,String>>, file: Pair<String,String>?): Resultado {
+            require(model.matches(Regex("@[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+")))
+            val base = CloudCatalog.base("cloudflare",p.url).removeSuffix("/v1")
+            val conn = URI("$base/run/$model").toURL().openConnection() as HttpURLConnection
+            try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.connectTimeout = 8000
+                conn.readTimeout = 30000
+                conn.setRequestProperty("Authorization","Bearer " + p.chave)
+                if (model == "@cf/black-forest-labs/flux-1-schnell") {
+                    conn.setRequestProperty("Content-Type","application/json")
+                    conn.outputStream.use { it.write(JSONObject().put("prompt",prompt).toString().toByteArray()) }
+                } else if (file != null) {
+                    require(model == "@cf/openai/whisper" && file.first.startsWith("audio/"))
+                    conn.setRequestProperty("Content-Type","application/octet-stream")
+                    conn.outputStream.use { it.write(android.util.Base64.decode(file.second,android.util.Base64.DEFAULT)) }
+                } else {
+                    val turns = JSONArray()
+                    history.forEach { (role,msg) -> turns.put(JSONObject().put("role",role).put("content",msg)) }
+                    turns.put(JSONObject().put("role","user").put("content",prompt))
+                    conn.setRequestProperty("Content-Type","application/json")
+                    conn.outputStream.use { it.write(JSONObject().put("messages",turns).toString().toByteArray()) }
+                }
+                check(conn.responseCode in 200..299) { "Workers AI HTTP " + conn.responseCode }
+                val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                check(data.optBoolean("success"))
+                if (model == "@cf/black-forest-labs/flux-1-schnell") {
+                    val image = data.getJSONObject("result").getString("image")
+                    check(image.length in 1..12000000)
+                    return Resultado("Imagem gerada.",model,image = image)
+                }
+                val text = data.getJSONObject("result").getString(if (file == null) "response" else "text")
+                check(text.isNotBlank())
+                return Resultado(text,model)
+            } finally { conn.disconnect() }
+        }
+
         internal fun gemini(p: ProviderRegistry.ProvedorConfig, model: String, prompt: String,
             history: List<Pair<String,String>>, file: Pair<String,String>?, cancelled: () -> Boolean,
             update: (String) -> Unit): Resultado {
@@ -64,7 +104,7 @@ class RemoteProvider(private val settings: SettingsStore) {
                             if (!chunk.optBoolean("thought")) text.append(chunk.optString("text"))
                         }
                         if (candidate.has("finishReason")) reason = candidate.optString("finishReason")
-                        val now = android.os.SystemClock.elapsedRealtime()
+                        val now = (System.nanoTime() / 1000000L)
                         if (now - last > 100) { update(text.toString()); last = now }
                     }
                 }
@@ -86,10 +126,12 @@ class RemoteProvider(private val settings: SettingsStore) {
             historico: List<Pair<String, String>>,
             arquivo: Pair<String,String>? = null,
             cancelado: () -> Boolean = { false },
-            parcial: (String) -> Unit = {}
+            parcial: (String) -> Unit = {},
+            output: String = "text",
+            open: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection }
         ): Resultado {
             require(CloudCatalog.base("openrouter", urlBase) == "https://openrouter.ai/api/v1" && modelo.endsWith(":free"))
-            val conn = URI("https://openrouter.ai/api/v1/chat/completions").toURL().openConnection() as HttpURLConnection
+            val conn = open(URI("https://openrouter.ai/api/v1/chat/completions"))
             try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
@@ -106,9 +148,14 @@ class RemoteProvider(private val settings: SettingsStore) {
             }
             val content: Any = if (arquivo == null) prompt else {
                 val data = "data:" + arquivo.first + ";base64," + arquivo.second
-                val part = if (arquivo.first.startsWith("image/")) JSONObject().put("type", "image_url")
-                    .put("image_url", JSONObject().put("url", data))
-                else JSONObject().put("type", "file").put("file", JSONObject().put("filename", "documento.pdf").put("file_data", data))
+                val part = when (CloudCatalog.inputType(arquivo.first)) {
+                    "image" -> JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", data))
+                    "audio" -> JSONObject().put("type", "input_audio").put("input_audio", JSONObject()
+                        .put("data", arquivo.second).put("format", if (arquivo.first == "audio/mpeg") "mp3" else "wav"))
+                    "video" -> JSONObject().put("type", "video_url").put("video_url", JSONObject().put("url",data))
+                    "file" -> JSONObject().put("type", "file").put("file", JSONObject().put("filename", "documento.pdf").put("file_data", data))
+                    else -> error("Formato incompatível.")
+                }
                 JSONArray().put(JSONObject().put("type", "text").put("text", prompt)).put(part)
             }
             msgs.put(JSONObject().put("role", "user").put("content", content))
@@ -116,16 +163,26 @@ class RemoteProvider(private val settings: SettingsStore) {
             val body = JSONObject()
                 .put("model", modelo)
                 .put("messages", msgs)
-                .put("stream", true)
+                .put("stream", output == "text")
                 .put("provider", JSONObject().put("max_price", JSONObject().put("prompt", 0).put("completion", 0)))
                 .put("temperature", 0.7)
                 .put("max_tokens", 1200)
 
+            if (output == "image") body.put("modalities",JSONArray().put("image").put("text"))
+            if (arquivo?.first == "application/pdf") body.put("plugins",
+                JSONArray().put(JSONObject().put("id","file-parser").put("pdf",JSONObject().put("engine","native"))))
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
 
             val code = conn.responseCode
             if (code !in 200..299) {
                 error("HTTP $code")
+            }
+            if (output == "image") {
+                val response = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val message = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+                val uri = message.getJSONArray("images").getJSONObject(0).getJSONObject("image_url").getString("url")
+                require(uri.startsWith("data:image/") && uri.contains(";base64,") && uri.length <= 12000000)
+                return Resultado("Imagem gerada.",modelo,image = uri.substringAfter(";base64,"))
             }
             val text = StringBuilder()
             var finish = ""
@@ -143,7 +200,7 @@ class RemoteProvider(private val settings: SettingsStore) {
                     val delta = choice.optJSONObject("delta")
                     if (delta != null && !delta.isNull("content")) text.append(delta.optString("content"))
                     if (!choice.isNull("finish_reason")) finish = choice.optString("finish_reason")
-                    val now = android.os.SystemClock.elapsedRealtime()
+                    val now = (System.nanoTime() / 1000000L)
                     if (now - last >= 100) { parcial(text.toString()); last = now }
                 }
             }

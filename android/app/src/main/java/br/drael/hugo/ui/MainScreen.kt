@@ -251,21 +251,21 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
             try {
                 attachment = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     val mime = activity.contentResolver.getType(uri).orEmpty()
-                    require(mime in setOf("image/jpeg", "image/png", "image/webp")) { "Formato de imagem incompatível." }
+                    require(mime in setOf("image/jpeg", "image/png", "image/webp", "audio/wav", "audio/x-wav", "audio/mpeg", "video/mp4", "application/pdf")) { "Formato de anexo incompatível." }
                     val out = java.io.ByteArrayOutputStream()
                     activity.contentResolver.openInputStream(uri)!!.use { input ->
                         val buf = ByteArray(8192)
                         while (true) {
                             val n = input.read(buf)
                             if (n < 0) break
-                            require(out.size() + n <= 4 * 1024 * 1024) { "Selecione uma imagem de até 4 MB." }
+                            require(out.size() + n <= 4 * 1024 * 1024) { "Selecione um arquivo de até 4 MB." }
                             out.write(buf, 0, n)
                         }
                     }
                     mime to android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
                 }
-                attachmentState = "Imagem selecionada para envio à nuvem."
-            } catch (e: Exception) { attachmentState = "Falha ao ler imagem. Limite de 4 MB." }
+                attachmentState = "Arquivo selecionado para envio à nuvem."
+            } catch (e: Exception) { attachmentState = "Falha ao ler arquivo. Limite de 4 MB." }
             finally { reading = false }
         }
     }
@@ -322,7 +322,13 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(mensagens) { m -> Bolha(m) }
+            items(mensagens) { m ->
+                Column {
+                    Bolha(m)
+                    if (m.origem.isNotBlank()) Text(m.origem, style = MaterialTheme.typography.bodySmall)
+                    m.imagem?.let { GeneratedImage(it) }
+                }
+            }
             if (ocupado) item {
                 Text(
                     parcial.ifBlank { "pensando…" },
@@ -353,7 +359,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                     maxLines = 6
                 )
                 if (attachmentState.isNotBlank()) Text(attachmentState)
-                if (attachment != null) OutlinedButton(onClick = { attachment = null; attachmentState = "" }) { Text("Remover imagem") }
+                if (attachment != null) OutlinedButton(onClick = { attachment = null; attachmentState = "" }) { Text("Remover anexo") }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -361,7 +367,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                 ) {
                     OutlinedButton(
                         onClick = {
-                            pick.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+                            pick.launch(arrayOf("image/jpeg", "image/png", "image/webp", "audio/wav", "audio/x-wav", "audio/mpeg", "video/mp4", "application/pdf"))
                         },
                         modifier = Modifier.semantics {
                             contentDescription = "Anexar imagem, documento, áudio ou vídeo"

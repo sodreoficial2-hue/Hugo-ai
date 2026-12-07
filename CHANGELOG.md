@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.21
+- Anexos de até 4 MB para modelos compatíveis: imagens, PDF nativo, WAV, MP3 e MP4. Imagens de saída podem ser salvas pelo seletor Android.
+- Workers AI consulta o plano antes de executar texto, Whisper ou Flux. Permissões insuficientes ou custos desconhecidos bloqueiam a operação.
+- Identificação da origem em cada resposta remota. Testes de protocolo com respostas HTTP simuladas.
+
+
 ## 0.1.20
 - Configuração independente dos catálogos Gemini, OpenRouter, Workers AI e compatíveis.
 - OpenRouter com seleção de modelos de custo zero, texto progressivo e imagens. A inferência permanece bloqueada quando a tarifa não pode ser verificada.

@@ -15,7 +15,9 @@ import java.io.StringWriter
 data class Mensagem(
     val texto: String,
     val autor: String = "assistente", // "usuario" | "assistente"
-    val erro: Boolean = false
+    val erro: Boolean = false,
+    val imagem: String? = null,
+    val origem: String = ""
 )
 
 /**
@@ -83,11 +85,11 @@ class ChatFlow(private val core: HugoCore) {
                     val r = core.providers.completar(texto, emptyList(), historico, arquivo, { interrompido }) { parcial.value = it }
                     if (!interrompido) {
                         metrica.value = "Nuvem · ${r.provedor} · ${r.modelo}"
-                        responder(r.texto)
+                        _mensagens.value = _mensagens.value + Mensagem(r.texto, imagem = r.image, origem = metrica.value)
                     } else if (parcial.value.isNotBlank()) responder(parcial.value)
                     return true
                 }
-                val exigeNuvem = modo in setOf("manual", "remoto") || arquivo != null
+                val exigeNuvem = modo in setOf("manual", "remoto") || arquivo != null || br.drael.hugo.core.engine.CloudCatalog.outputType(texto) != "text"
                 val tentouNuvem = !retomando && (exigeNuvem || (modo == "automatico" && texto.length > 700))
                 if (tentouNuvem) {
                     try { if (tentarNuvem()) return@launch }

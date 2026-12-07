@@ -18,4 +18,54 @@ class CloudPolicyTest {
             assertTrue(runCatching { CloudCatalog.base("openrouter",it) }.isFailure)
         }
     }
+    @Test fun escolheModalidadeEExpiraTarifa() {
+        assertEquals("image",CloudCatalog.outputType("Crie uma imagem de Brasília"))
+        assertEquals("text",CloudCatalog.outputType("Explique geração de imagem"))
+        assertEquals("video",CloudCatalog.outputType("Gere um vídeo de nuvens"))
+        assertEquals("file",CloudCatalog.inputType("application/pdf"))
+        assertEquals("audio",CloudCatalog.inputType("audio/mpeg"))
+        assertTrue(CloudCatalog.freeGemma("gemma-4-31b-it",1796601600000L))
+        assertFalse(CloudCatalog.freeGemma("gemma-4-31b-it",1798761600000L))
+    }
+
+    private class Fixture(private val status: Int, private val response: String) :
+        java.net.HttpURLConnection(java.net.URL("https://openrouter.ai/api/v1/chat/completions")) {
+        val request = java.io.ByteArrayOutputStream()
+        var closed = false
+        override fun connect() {}
+        override fun disconnect() { closed = true }
+        override fun usingProxy() = false
+        override fun getResponseCode() = status
+        override fun getOutputStream(): java.io.OutputStream = request
+        override fun getInputStream(): java.io.InputStream = response.byteInputStream()
+    }
+
+    @Test fun conversaSimuladaPreservaHistoricoEEntregaUltimoTexto() {
+        val response = listOf(
+            """data: {"choices":[{"delta":{"content":"Bom"}}]}""",
+            """data: {"choices":[{"delta":{"content":" dia!"},"finish_reason":"stop"}]}""",
+            "data: [DONE]"
+        ).joinToString("\n")
+        val fixture = Fixture(200,response)
+        val partials = mutableListOf<String>()
+        val r = RemoteProvider.chamar("https://openrouter.ai/api/v1","fixture","demo:free","Hoje?",emptyList(),
+            listOf("user" to "Ontem?","assistant" to "Sim"),parcial = { partials.add(it) },open = { fixture })
+        assertEquals("Bom dia!",r.texto)
+        assertEquals("Bom",partials.first())
+        assertEquals(r.texto,partials.last())
+        val body = org.json.JSONObject(fixture.request.toString("UTF-8"))
+        assertEquals(3,body.getJSONArray("messages").length())
+        assertEquals(0,body.getJSONObject("provider").getJSONObject("max_price").getInt("completion"))
+        assertTrue(fixture.closed)
+    }
+
+    @Test fun chavesInvalidasELimitesSaoFalhasSemExporCorpo() {
+        for (code in listOf(401,429)) {
+            val fixture = Fixture(code,"conteudo confidencial")
+            val error = runCatching { RemoteProvider.chamar("https://openrouter.ai/api/v1","fixture","demo:free",
+                "Pergunta",emptyList(),emptyList(),open = { fixture }) }.exceptionOrNull()
+            assertEquals("HTTP $code",error?.message)
+            assertTrue(fixture.closed)
+        }
+    }
 }
