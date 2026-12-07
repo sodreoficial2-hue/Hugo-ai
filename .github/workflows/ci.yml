@@ -5,6 +5,7 @@ on:
   pull_request:
 jobs:
   android:
+    if: "!contains(github.event.head_commit.message, '[reusar build 47759728074]')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -128,13 +129,36 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.21]'))
+    if: always() && needs.server.result == 'success' && (needs.android.result == 'success' || (needs.android.result == 'skipped' && contains(github.event.head_commit.message, '[reusar build 47759728074]'))) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.21]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
+      - uses: actions/checkout@v4
+        if: needs.android.result == 'skipped'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confere origem do APK compilado
+        if: needs.android.result == 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47759728074" --jq .head_sha)
+          test "$source_sha" = "$(git rev-parse HEAD^)"
+          git diff --exit-code "$source_sha" HEAD -- android
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47759728074/jobs" --jq '.jobs[] | select(.name == "android") | .conclusion' | grep -Fx success
       - uses: actions/download-artifact@v4
+        if: needs.android.result == 'skipped'
+        with:
+          name: hugo-ai-debug-v0.1.21
+          github-token: ${{ github.token }}
+          run-id: 47759728074
+      - uses: actions/download-artifact@v4
+        if: needs.android.result == 'success'
         with:
           name: hugo-ai-debug-v0.1.21
       - name: Assina com a identidade permanente do projeto
@@ -164,11 +188,19 @@ jobs:
               assert any("libhugo_native.so" in p for p in libs), "libhugo_native.so ausente"
           PY
           sha256sum Hugo-AI-v0.1.21.apk | tee Hugo-AI-v0.1.21.apk.sha256
-      - name: Prepara teste de atualização (base v0.1.2)
+      - name: Guarda o APK assinado e seu checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hugo-AI-v0.1.21-assinado
+          path: |
+            Hugo-AI-v0.1.21.apk
+            Hugo-AI-v0.1.21.apk.sha256
+          if-no-files-found: error
+      - name: Prepara teste de atualização (base publicada v0.1.19)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.20 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
+          gh release download v0.1.19 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
           sudo chmod a+rw /dev/kvm
           # O emulador e a imagem precisam compartilhar o disco com o SDK.
           sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet /opt/ghc
