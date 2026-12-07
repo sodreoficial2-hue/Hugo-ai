@@ -35,10 +35,16 @@ object AutotesteJni {
                 // 3) descarregamento e cancelamento tambem precisam existir.
                 LlamaEngine.Native.nativoDescarregar()
                 LlamaEngine.Native.nativoCancelar()
+                // O erro acima foi PROPOSITAL (caminho inexistente). Apaga para que o
+                // diagnóstico não mostre uma falha que nunca ocorreu de verdade.
+                LlamaEngine.Native.nativoLimparErro()
                 // 4) identidade do motor: distingue motor real de stub.
                 val motor = LlamaEngine.Native.nativoVersaoMotor()
                 val abi = LlamaEngine.Native.nativoAbi()
-                "jni=OK pronto=$pronto cargaInexistente=$codigo motor=$motor abi=$abi"
+                // 5) o erro do teste acima NAO pode sobrar no diagnostico.
+                //    O CI exige erroLimpo=true (ver startup-smoke.sh).
+                val limpo = LlamaEngine.Native.nativoUltimoErro()
+                "jni=OK pronto=$pronto cargaInexistente=$codigo motor=$motor abi=$abi erroLimpo=${limpo.isEmpty()}"
             }
         } catch (e: Throwable) {
             "jni=FALHOU ${e.javaClass.name}: ${e.message}"

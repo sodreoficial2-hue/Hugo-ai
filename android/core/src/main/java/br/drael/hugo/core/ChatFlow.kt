@@ -72,8 +72,14 @@ class ChatFlow(private val core: HugoCore) {
         scope.launch {
             try {
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "buscando memória"
-                val contexto = core.memory.buscar(texto, k = 4)
+                // A memória semântica é um complemento: se ela falhar (modelo de
+                // embedding ausente, índice corrompido), a conversa continua normalmente.
+                val contexto = runCatching { core.memory.buscar(texto, k = 4) }.getOrElse {
+                    android.util.Log.w("HugoRota", "memória semântica indisponível: ${it.message}")
+                    emptyList()
+                }
                 var pendencia = ""
+                var motivoNuvem = ""
                 val decisao = core.router.decidir(texto)
 
                 val modo = core.settings.modoProcessamento
@@ -89,13 +95,22 @@ class ChatFlow(private val core: HugoCore) {
                     } else if (parcial.value.isNotBlank()) responder(parcial.value)
                     return true
                 }
-                val exigeNuvem = modo in setOf("manual", "remoto") || arquivo != null || br.drael.hugo.core.engine.CloudCatalog.outputType(texto) != "text"
-                val tentouNuvem = !retomando && (exigeNuvem || (modo == "automatico" && texto.length > 700))
+                // A nuvem é uma ALTERNATIVA, nunca um requisito. Só o modo "local"
+                // (ou a ausência de autorização) impede o envio para fora.
+                val nuvemBloqueada = modo == "local" || !core.settings.permiteNuvem
+                val exigeNuvem = arquivo != null || br.drael.hugo.core.engine.CloudCatalog.outputType(texto) != "text"
+                val prefereNuvem = modo in setOf("manual", "remoto")
+                val tentouNuvem = !retomando && !nuvemBloqueada &&
+                    (exigeNuvem || prefereNuvem || (modo == "automatico" && texto.length > 700))
                 if (tentouNuvem) {
                     try { if (tentarNuvem()) return@launch }
-                    catch (e: Exception) { if (exigeNuvem) throw e }
+                    catch (e: Exception) {
+                        // Indisponibilidade de um provedor externo NÃO interrompe o Chat:
+                        // registra o motivo e segue para o motor local.
+                        motivoNuvem = e.message?.take(160) ?: e.javaClass.simpleName
+                        android.util.Log.w("HugoRota", "nuvem indisponível: $motivoNuvem")
+                    }
                     if (interrompido) return@launch
-                    if (exigeNuvem) error("Envio à nuvem indisponível. Confira o modo e a permissão nas configurações.")
                 }
 
                 // 1) Motor local (llama.cpp) — prioridade quando pronto.
@@ -226,8 +241,15 @@ class ChatFlow(private val core: HugoCore) {
                 val motivo = core.models.ultimoErro
                 br.drael.hugo.core.diag.Diagnostico.motivoMotor = motivo
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "sem motor disponível"
+                val detalheNuvem = when {
+                    motivoNuvem.isNotBlank() -> "O provedor externo não respondeu: $motivoNuvem\n\n"
+                    exigeNuvem && nuvemBloqueada ->
+                        "Este pedido precisa de um provedor externo, que está desativado nas configurações.\n\n"
+                    else -> ""
+                }
                 responder(
                     "Não consegui ativar uma inteligência artificial neste aparelho.\n\n" +
+                        detalheNuvem +
                         (if (motivo.isNotBlank()) "Motivo técnico: $motivo\n\n" else "") +
                         "O que você pode fazer:\n" +
                         "• Em Configurações > Modelos, baixe um modelo de conversação (Qwen3 1.7B é o mais leve).\n" +
@@ -262,3 +284,4 @@ class ChatFlow(private val core: HugoCore) {
         _mensagens.value = _mensagens.value + Mensagem(t, erro = erro)
     }
 }
+

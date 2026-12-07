@@ -34,6 +34,8 @@ class ProviderRegistry(private val settings: SettingsStore) {
 
     val catalogo = listOf(
         Catalogo("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "", true, "Catálogo nativo do Gemini."),
+        Catalogo("gemini-openai", "Google Gemini (compatível com OpenAI)", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "gemini-2.5-flash", true, "Mesma chave do Gemini; endpoint /openai. Nível gratuito com limite de requisições."),
         Catalogo("openrouter", "OpenRouter (modelos gratuitos)", "https://openrouter.ai/api/v1",
             "meta-llama/llama-3.1-8b-instruct:free", true, "Roteia vários modelos; modelos :free sem custo."),
         Catalogo("groq", "Groq", "https://api.groq.com/openai/v1",
@@ -108,7 +110,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
             try {
                 check(!cancelado()) { "Interrompido" }
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
-                check(p.id in setOf("gemini","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
+                check(p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
                 val tipo = CloudCatalog.inputType(arquivo?.first)
                 val modelos = CloudCatalog.list(p, verifyAccount = true).filter { it.free && tipo in it.inputs && output in it.outputs }
                     .sortedByDescending { model ->
@@ -151,3 +153,4 @@ class ProviderRegistry(private val settings: SettingsStore) {
         return arr.toString()
     }
 }
+

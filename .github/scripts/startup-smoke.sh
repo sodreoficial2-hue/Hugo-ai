@@ -39,7 +39,7 @@ adb root
 adb wait-for-device
 adb shell restorecon -RF /data/user/0/br.drael.hugo/files
 adb shell run-as "$pkg" ls -lZ files/modelos
-adb install --no-incremental -r Hugo-AI-v0.1.21.apk
+adb install --no-incremental -r Hugo-AI-v0.1.22.apk
 adb shell am force-stop "$pkg"
 # Marcadores do dispositivo descartável do CI.
 adb shell run-as "$pkg" rm -f files/autoteste_inferencia.txt files/autoteste_versao.txt
@@ -55,6 +55,15 @@ else
   echo "::error::Autoteste da ponte JNI nao passou"
   adb logcat -d | grep -F "HUGO_SELFTEST" || echo "(sem marcador HUGO_SELFTEST no logcat)"
   adb logcat -d | grep -F "UnsatisfiedLinkError" | tail -20 || true
+  exit 1
+fi
+# O autoteste abre de proposito um arquivo inexistente. Esse erro NAO pode sobrar
+# no diagnostico do motor, senao o usuario ve uma falha que nunca aconteceu.
+if adb logcat -d | grep -F "HUGO_SELFTEST" | grep -F "erroLimpo=true"; then
+  echo "Diagnostico limpo (erro proposital do autoteste descartado)"
+else
+  echo "::error::O erro do autoteste JNI contaminou o diagnostico do motor"
+  adb logcat -d | grep -F "HUGO_SELFTEST" || true
   exit 1
 fi
 ui() {
@@ -245,3 +254,4 @@ fi
 
 if adb logcat -b crash -d | grep -F "Process: $pkg,"; then exit 1; fi
 echo "PASS: atualização, primeira tela, navegação e envio de mensagem API 36"
+

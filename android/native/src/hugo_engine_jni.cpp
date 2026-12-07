@@ -235,6 +235,14 @@ jstring implUltimoErro(JNIEnv * env, jclass) {
     return JStr(env, g_ultimoErro.c_str());
 }
 
+// Apaga o ultimo erro registrado. Usado ao fim dos autotestes, que provocam
+// falhas PROPOSITAIS (caminho inexistente) e nao devem aparecer no diagnostico
+// como se fossem um erro real de execucao.
+void implLimparErro(JNIEnv *, jclass) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_ultimoErro.clear();
+}
+
 void implCompletar(JNIEnv * env, jclass, jstring prompt, jstring contexto,
                    jint maxTokens, jobject onChunk) {
     if (!onChunk) return;
@@ -336,6 +344,7 @@ void implDescarregar(JNIEnv *, jclass) {}
 jboolean implPronto(JNIEnv *, jclass) { return JNI_FALSE; }
 void implCancelar(JNIEnv *, jclass) {}
 jstring implUltimoErro(JNIEnv * env, jclass) { return JStr(env, g_ultimoErro.c_str()); }
+void implLimparErro(JNIEnv *, jclass) {}
 void implCompletar(JNIEnv *, jclass, jstring, jstring, jint, jobject) {}
 
 #endif
@@ -376,6 +385,7 @@ static const JNINativeMethod kMetodosLlama[] = {
     { (char *) "nativoPronto",      (char *) "()Z",                    (void *) implPronto },
     { (char *) "nativoCancelar",    (char *) "()V",                    (void *) implCancelar },
     { (char *) "nativoUltimoErro",  (char *) "()Ljava/lang/String;",   (void *) implUltimoErro },
+    { (char *) "nativoLimparErro",  (char *) "()V",                    (void *) implLimparErro },
     { (char *) "nativoAbi",         (char *) "()Ljava/lang/String;",   (void *) implAbi },
     { (char *) "nativoVersaoMotor", (char *) "()Ljava/lang/String;",   (void *) implVersaoMotor },
     { (char *) "nativoCompletar",
@@ -449,6 +459,9 @@ JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_nativoCancelar
 JNIEXPORT jstring JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_nativoUltimoErro(JNIEnv * env, jclass c) {
     return implUltimoErro(env, c);
 }
+JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_nativoLimparErro(JNIEnv * env, jclass c) {
+    implLimparErro(env, c);
+}
 JNIEXPORT jstring JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_nativoAbi(JNIEnv * env, jclass c) {
     return implAbi(env, c);
 }
@@ -476,6 +489,9 @@ JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Native_na
 JNIEXPORT jstring JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Native_nativoUltimoErro(JNIEnv * env, jclass c) {
     return implUltimoErro(env, c);
 }
+JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Native_nativoLimparErro(JNIEnv * env, jclass c) {
+    implLimparErro(env, c);
+}
 JNIEXPORT jstring JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Native_nativoAbi(JNIEnv * env, jclass c) {
     return implAbi(env, c);
 }
@@ -488,3 +504,4 @@ JNIEXPORT void JNICALL Java_br_drael_hugo_core_engine_LlamaEngine_00024Native_na
 }
 
 } // extern "C"
+

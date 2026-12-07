@@ -13,6 +13,10 @@
 - O `check_run_id` sai do job em `actions/runs/<run_id>/jobs`.
 
 ## Armadilhas conhecidas
+- **`git_commit` não faz pull.** Se o remoto andou desde o último commit local, commitar direto pode
+  **desfazer** trabalho remoto. Antes de publicar, comparar com o commit remoto
+  (`codeload.github.com/<repo>/tar.gz/<sha>`) e mesclar preservando os dois lados. Foi o caso da
+  v0.1.17: o remoto tinha tokenização e kernels de CPU que o disco local não tinha.
 - `core` é biblioteca Android e **não enxerga o módulo `app`**. Código usado por `core` tem de morar
   em `core`. Foi a causa do build quebrado na v0.1.10.
 - Ao editar com `write_file`/`replace_file_content`, conferir o fim do arquivo: um bloco de texto
@@ -29,3 +33,19 @@
 - O emulador do CI é x86_64: sem `x86_64` em `abiFilters` a lib nativa nunca carrega e o teste não
   exercita o motor. Foi assim que o `UnsatisfiedLinkError` passou por quatro versões.
 - O CI confere os símbolos com `llvm-nm -D` no `.so` **extraído do APK** (não no intermediário).
+- `AutotesteJni` provoca falhas **propositais** (abre `/nao/existe/...`). Por isso existe
+  `nativoLimparErro()`: sem ele o diagnóstico mostrava "arquivo do modelo não pode ser aberto"
+  como se fosse erro real. O autoteste agora emite `erroLimpo=true` e o smoke test exige isso.
+
+## Roteamento híbrido (local x nuvem)
+- **A nuvem é alternativa, nunca requisito.** No `ChatFlow`, uma falha de provedor externo é
+  capturada e registrada em `motivoNuvem`; o fluxo **sempre** segue para o motor local.
+  Lançar exceção ali (como fazia a 0.1.21 na linha 98) deixava o usuário sem resposta mesmo com
+  os modelos baixados e funcionando.
+- Só `modoProcessamento == "local"` (ou `permiteNuvem == false`) bloqueia o envio para fora.
+- A busca na memória semântica é envolvida em `runCatching`: falha de memória não pode
+  impedir uma conversa normal.
+- Provedores remotos ficam restritos a uma lista explícita de ids (`gemini`, `gemini-openai`,
+  `openrouter`, `cloudflare`) e a modelos com franquia gratuita confirmada — nunca servidor
+  arbitrário. O endpoint OpenAI-compatível do Gemini é
+  `https://generativelanguage.googleapis.com/v1beta/openai` com `gemini-2.5-flash`.

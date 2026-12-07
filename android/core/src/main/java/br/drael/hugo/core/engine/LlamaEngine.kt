@@ -69,6 +69,12 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
     /** Interrompe a geração em andamento (botão Parar). */
     fun cancelar() { if (disponivel()) Native.nativoCancelar() }
 
+    /**
+     * Apaga o último erro do motor. Chamado ao fim dos autotestes, que provocam
+     * falhas propositais e não devem poluir o diagnóstico com erros inexistentes.
+     */
+    fun limparErro() { if (disponivel()) runCatching { Native.nativoLimparErro() } }
+
     /** ABI da biblioteca nativa efetivamente carregada (para o diagnóstico). */
     fun abi(): String = runCatching { Native.nativoAbi() }.getOrDefault("?")
 
@@ -96,8 +102,10 @@ class LlamaEngine(override val id: String = "llama") : InferenceEngine {
         @JvmStatic external fun nativoPronto(): Boolean
         @JvmStatic external fun nativoCancelar()
         @JvmStatic external fun nativoUltimoErro(): String
+        @JvmStatic external fun nativoLimparErro()
         @JvmStatic external fun nativoAbi(): String
         @JvmStatic external fun nativoVersaoMotor(): String
         @JvmStatic external fun nativoCompletar(prompt: String, contexto: String, maxTokens: Int, onChunk: (String) -> Unit)
     }
 }
+

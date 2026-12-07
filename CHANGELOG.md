@@ -1,16 +1,22 @@
 # Changelog
 
-## 0.1.21
-- Anexos de até 4 MB para modelos compatíveis: imagens, PDF nativo, WAV, MP3 e MP4. Imagens de saída podem ser salvas pelo seletor Android.
-- Workers AI consulta o plano antes de executar texto, Whisper ou Flux. Permissões insuficientes ou custos desconhecidos bloqueiam a operação.
-- Identificação da origem em cada resposta remota. Testes de protocolo com respostas HTTP simuladas.
-
-
-## 0.1.20
-- Configuração independente dos catálogos Gemini, OpenRouter, Workers AI e compatíveis.
-- OpenRouter com seleção de modelos de custo zero, texto progressivo e imagens. A inferência permanece bloqueada quando a tarifa não pode ser verificada.
-- Controles de envio do pedido, anexos e histórico. Memória pessoal fica local.
-
+## [0.1.22] — roteamento híbrido local x nuvem (2026-12-08)
+### Corrigido
+- **A nuvem é alternativa, nunca requisito.** Na 0.1.21, quando o modo exigia a nuvem e o provedor
+  falhava, o `ChatFlow` lançava `IllegalStateException` (linha 98) e o usuário ficava sem resposta
+  mesmo com os modelos locais baixados e funcionando. Agora a falha externa é registrada em
+  `motivoNuvem` e o fluxo sempre segue para o motor local.
+- **Falha da memória semântica não bloqueia a conversa.** A busca é envolvida em `runCatching`.
+- **O autoteste JNI não contamina mais o diagnóstico.** Ele abre de propósito um arquivo inexistente;
+  o erro global `g_ultimoErro` agora é apagado via `nativoLimparErro()` ao fim do teste (marcador
+  `erroLimpo=true` exigido pelo smoke test do CI).
+### Adicionado
+- **Google Gemini compatível com OpenAI:** novo provedor `gemini-openai`
+  (`https://generativelanguage.googleapis.com/v1beta/openai`, modelo `gemini-2.5-flash`),
+  restrito a modelos com franquia gratuita confirmada. Teste real de conexão em `accountStatus`
+  (nunca expõe a chave). `RemoteProvider.chamar` agora usa o endereço real validado, em vez de
+  fixar o OpenRouter.
+- **Teste unitário** `geminiCompativelComOpenAiUsaEndpointAutorizado` (recusa bases não autorizadas).
 
 ## [0.1.12] — correção da ponte JNI (2026-12-03)
 ### Corrigido (Chat não respondia — causa real, com evidência do dispositivo)

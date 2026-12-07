@@ -21,6 +21,13 @@ internal object CloudCatalog {
         id in setOf("gemma-4-31b-it", "gemma-4-26b-a4b-it") &&
             now in 1796601600000L until 1798761600000L
 
+    /**
+     * Modelos do Gemini com nível gratuito na API (sujeitos a limite de requisições
+     * por minuto/dia). Só estes podem ser usados sem risco de cobrança automática.
+     */
+    internal fun freeGemini(id: String) =
+        id in setOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
+
     fun outputType(prompt: String): String {
         val command = prompt.trim().lowercase()
         if (Regex("""^(gere|gerar|crie|criar|desenhe|produza|edite|editar)\b.{0,35}\b(imagem|foto|ilustração|desenho)\b""").containsMatchIn(command)) return "image"
@@ -44,6 +51,7 @@ internal object CloudCatalog {
         when (id) {
             "openrouter" -> require(uri.toString() == "https://openrouter.ai/api/v1")
             "gemini" -> require(uri.toString() == "https://generativelanguage.googleapis.com/v1beta")
+            "gemini-openai" -> require(uri.toString() == "https://generativelanguage.googleapis.com/v1beta/openai")
             "cloudflare" -> require(Regex("https://api[.]cloudflare[.]com/client/v4/accounts/[a-fA-F0-9]{32}/ai(?:/v1)?").matches(uri.toString()))
         }
         return uri.toString()
@@ -74,6 +82,17 @@ internal object CloudCatalog {
     }
 
     fun accountStatus(p: ProviderRegistry.ProvedorConfig): String {
+        if (p.id == "gemini" || p.id == "gemini-openai") {
+            // Teste real e acessível: consulta o catálogo com a chave informada.
+            // Nunca devolve nem registra a chave.
+            check(p.chave.isNotBlank()) { "Cadastre a chave do Google Gemini." }
+            val modelos = list(p, verifyAccount = true).filter { it.free }
+            check(modelos.isNotEmpty()) {
+                "A chave não foi aceita ou não há modelo gratuito disponível nesta conta."
+            }
+            return "Chave válida. Modelos gratuitos disponíveis: " +
+                modelos.take(4).joinToString { it.id }
+        }
         if (p.id != "openrouter") return "Franquia restante desconhecida."
         check(p.chave.isNotBlank()) { "Cadastre a chave do OpenRouter." }
         val conn = URI(base(p.id,p.url) + "/key").toURL().openConnection() as HttpsURLConnection
@@ -118,6 +137,7 @@ internal object CloudCatalog {
                     zeroPrice(id, price.keys().asSequence().associateWith { price.optString(it) })
                 if (p.id == "gemini") CloudModel(id, setOf("text","image"),
                     freeGemma(id) && "generateContent" in strings(row.optJSONArray("supportedGenerationMethods")))
+                else if (p.id == "gemini-openai") CloudModel(id, setOf("text","image"), freeGemini(id))
                 else if (p.id == "cloudflare") {
                     val task = row.optJSONObject("task")?.optString("name").orEmpty()
                     val inputs = when {
@@ -132,3 +152,4 @@ internal object CloudCatalog {
         } finally { conn.disconnect() }
     }
 }
+

@@ -130,8 +130,15 @@ class RemoteProvider(private val settings: SettingsStore) {
             output: String = "text",
             open: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection }
         ): Resultado {
-            require(CloudCatalog.base("openrouter", urlBase) == "https://openrouter.ai/api/v1" && modelo.endsWith(":free"))
-            val conn = open(URI("https://openrouter.ai/api/v1/chat/completions"))
+            // Aceita o OpenRouter (modelos :free) e o endpoint compatível com OpenAI do
+            // Google Gemini. O endereço é validado por CloudCatalog.base, que só admite
+            // HTTPS em hosts conhecidos — nunca um servidor arbitrário.
+            val compatGemini = urlBase.contains("generativelanguage.googleapis.com")
+            val base = CloudCatalog.base(if (compatGemini) "gemini-openai" else "openrouter", urlBase)
+            require(modelo.endsWith(":free") || (compatGemini && CloudCatalog.freeGemini(modelo))) {
+                "Modelo sem franquia gratuita confirmada."
+            }
+            val conn = open(URI("$base/chat/completions"))
             try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
@@ -213,3 +220,4 @@ class RemoteProvider(private val settings: SettingsStore) {
         }
     }
 }
+

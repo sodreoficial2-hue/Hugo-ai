@@ -28,6 +28,22 @@ class CloudPolicyTest {
         assertFalse(CloudCatalog.freeGemma("gemma-4-31b-it",1798761600000L))
     }
 
+    @Test fun geminiCompativelComOpenAiUsaEndpointAutorizado() {
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/openai",
+            CloudCatalog.base("gemini-openai", "https://generativelanguage.googleapis.com/v1beta/openai/"))
+        listOf(
+            "https://generativelanguage.googleapis.com/v1beta",
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            "https://evil.example/v1beta/openai",
+            "http://generativelanguage.googleapis.com/v1beta/openai"
+        ).forEach {
+            assertTrue("deveria recusar: $it",
+                runCatching { CloudCatalog.base("gemini-openai", it) }.isFailure)
+        }
+        assertTrue(CloudCatalog.freeGemini("gemini-2.5-flash"))
+        assertFalse(CloudCatalog.freeGemini("gemini-2.5-pro"))
+    }
+
     private class Fixture(private val status: Int, private val response: String) :
         java.net.HttpURLConnection(java.net.URL("https://openrouter.ai/api/v1/chat/completions")) {
         val request = java.io.ByteArrayOutputStream()
@@ -69,3 +85,4 @@ class CloudPolicyTest {
         }
     }
 }
+
