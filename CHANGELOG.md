@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.23
+- Groq reconhece o endereço oficial já cadastrado. A chave consulta `/models` com Bearer. A geração exige confirmação do plano Free da organização, válida por 15 minutos para a mesma chave.
+- Presets de Mistral, Cerebras, NVIDIA e Hugging Face consultam catálogos sem iniciar inferência de custo desconhecido.
+- Diagnóstico copiável com HTTP, sem chave ou corpo da resposta.
+
+
 ## [0.1.22] — roteamento híbrido local x nuvem (2026-12-08)
 ### Corrigido
 - **A nuvem é alternativa, nunca requisito.** Na 0.1.21, quando o modo exigia a nuvem e o provedor
