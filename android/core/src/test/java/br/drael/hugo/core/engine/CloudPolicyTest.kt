@@ -31,9 +31,11 @@ class CloudPolicyTest {
     @Test fun geminiCompativelComOpenAiUsaEndpointAutorizado() {
         assertEquals("https://generativelanguage.googleapis.com/v1beta/openai",
             CloudCatalog.base("gemini-openai", "https://generativelanguage.googleapis.com/v1beta/openai/"))
+        // O sufixo /chat/completions é aceito e normalizado para a base.
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/openai",
+            CloudCatalog.base("gemini-openai", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"))
         listOf(
             "https://generativelanguage.googleapis.com/v1beta",
-            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
             "https://evil.example/v1beta/openai",
             "http://generativelanguage.googleapis.com/v1beta/openai"
         ).forEach {
