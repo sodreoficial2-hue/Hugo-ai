@@ -33,6 +33,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
     )
 
     val catalogo = listOf(
+        Catalogo("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "", true, "Catálogo nativo do Gemini."),
         Catalogo("openrouter", "OpenRouter (modelos gratuitos)", "https://openrouter.ai/api/v1",
             "meta-llama/llama-3.1-8b-instruct:free", true, "Roteia vários modelos; modelos :free sem custo."),
         Catalogo("groq", "Groq", "https://api.groq.com/openai/v1",
@@ -53,7 +54,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
             "@cf/meta/llama-3.1-8b-instruct", true, "Exige Account ID + token; cota gratuita diária."),
     )
 
-    fun configurados(): List<ProvedorConfig> {
+    fun todos(): List<ProvedorConfig> {
         val raw = settings.provedoresJson
         if (raw.isBlank()) {
             // Fallback legado: provedor único (configuração da v0.1.3+).
@@ -77,21 +78,43 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 o.optInt("prioridade", i)
             )
         }
-        return out.filter { it.ativo && it.url.isNotBlank() }.sortedBy { it.prioridade }
+        return out.sortedBy { it.prioridade }
     }
+
+    fun configurados() = todos().filter { it.ativo && it.url.isNotBlank() }
+    fun modelos(p: ProvedorConfig) = CloudCatalog.list(p).map { it.id }
 
     /** Tenta cada provedor em ordem; retorna o primeiro sucesso. Lança se todos falharem. */
     fun completar(
         prompt: String,
         contexto: List<String>,
-        historico: List<Pair<String, String>>
+        historico: List<Pair<String, String>>,
+        arquivo: Pair<String,String>? = null,
+        cancelado: () -> Boolean = { false },
+        parcial: (String) -> Unit = {}
     ): Resultado {
-        val provedores = configurados()
+        val provedores = configurados().filter { settings.modoProcessamento != "manual" || it.id == settings.manual }
         if (provedores.isEmpty()) throw Exception("nenhum provedor remoto configurado e ativo")
         val erros = mutableListOf<String>()
         for (p in provedores) {
             try {
-                val r = RemoteProvider.chamar(p.url, p.chave, p.modelo, prompt, contexto, historico)
+                check(!cancelado()) { "Interrompido" }
+                check(settings.permiteNuvem) { "Envio à nuvem desativado" }
+                check(p.id in setOf("gemini","openrouter")) { "Custo da conta desconhecido. Inferência bloqueada." }
+                val tipo = when { arquivo == null -> "text"; arquivo.first.startsWith("image/") -> "image"; else -> "file" }
+                val modelos = CloudCatalog.list(p).filter { it.free && tipo in it.inputs }
+                    .sortedByDescending { model ->
+                        val coding = Regex("código|programação|kotlin|python|depur", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
+                        when {
+                            coding && model.id.contains("coder", true) -> 3
+                            prompt.length > 700 && model.id.contains("reason", true) -> 2
+                            else -> 0
+                        }
+                    }
+                val modelo = modelos.firstOrNull { p.modelo.isBlank() || it.id == p.modelo }
+                    ?: error("Nenhum modelo gratuito compatível")
+                check(!cancelado()) { "Interrompido" }
+                val r = if (p.id == "gemini") RemoteProvider.gemini(p, modelo.id, prompt, historico, arquivo, cancelado, parcial) else RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, arquivo, cancelado, parcial)
                 return Resultado(r.texto, r.modelo, p.nome)
             } catch (e: Exception) {
                 erros += "${p.nome}: ${e.message}"

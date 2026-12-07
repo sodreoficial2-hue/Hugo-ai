@@ -208,7 +208,7 @@ fun MainScreen(core: HugoCore, activity: Activity) {
             }) { pad ->
                 Box(Modifier.padding(pad).fillMaxSize()) {
                     when (moduloNome) {
-                        "Chat" -> ChatPane(core, activity, settings)
+                        "Chat", "Assistente" -> ChatPane(core, activity, settings)
                         "Programação" -> ProgramacaoPane(core)
                         "Autodesenvolvimento" -> AutoPane(core)
                         "Memória" -> MemoriaPane(core)
@@ -238,6 +238,37 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
     val ocupado by core.chat.ocupado.collectAsState(initial = false)
     var texto by remember { mutableStateOf("") }
     var escutando by remember { mutableStateOf(false) }
+    var attachment by remember { mutableStateOf<Pair<String,String>?>(null) }
+    var attachmentState by remember { mutableStateOf("") }
+    var reading by remember { mutableStateOf(false) }
+    val attachScope = rememberCoroutineScope()
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) attachScope.launch {
+            attachment = null
+            reading = true
+            try {
+                attachment = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    val mime = activity.contentResolver.getType(uri).orEmpty()
+                    require(mime in setOf("image/jpeg", "image/png", "image/webp")) { "Formato de imagem incompatível." }
+                    val out = java.io.ByteArrayOutputStream()
+                    activity.contentResolver.openInputStream(uri)!!.use { input ->
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            require(out.size() + n <= 4 * 1024 * 1024) { "Selecione uma imagem de até 4 MB." }
+                            out.write(buf, 0, n)
+                        }
+                    }
+                    mime to android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                }
+                attachmentState = "Imagem selecionada para envio à nuvem."
+            } catch (e: Exception) { attachmentState = "Falha ao ler imagem. Limite de 4 MB." }
+            finally { reading = false }
+        }
+    }
     val listState = rememberLazyListState()
 
     LaunchedEffect(mensagens.size) {
@@ -321,6 +352,8 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                     minLines = 1,
                     maxLines = 6
                 )
+                if (attachmentState.isNotBlank()) Text(attachmentState)
+                if (attachment != null) OutlinedButton(onClick = { attachment = null; attachmentState = "" }) { Text("Remover imagem") }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -328,7 +361,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                 ) {
                     OutlinedButton(
                         onClick = {
-                            core.chat.enviar("(anexo multimídia ainda não disponível nesta versão — disponível na etapa 6)")
+                            pick.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
                         },
                         modifier = Modifier.semantics {
                             contentDescription = "Anexar imagem, documento, áudio ou vídeo"
@@ -353,7 +386,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                         onClick = {
                             if (ocupado) { core.chat.parar(); return@Button }
                             val t = texto.trim()
-                            if (t.isNotEmpty()) { core.chat.enviar(t); texto = "" }
+                            if (t.isNotEmpty() && !reading) { core.chat.enviar(t, attachment); texto = ""; attachment = null; attachmentState = "" }
                         },
                         enabled = ocupado || texto.isNotBlank(),
                         modifier = Modifier.semantics { contentDescription = if (ocupado) "Interromper" else "Enviar mensagem" }
@@ -418,6 +451,11 @@ fun ProgramacaoPane(core: HugoCore) {
                 ocupado = false
             }
         }) { Text(if (ocupado) "criando..." else "criar projeto") }
+        OutlinedButton(enabled = !ocupado && descricao.isNotBlank(), onClick = {
+            core.chat.enviar("Ajude com esta tarefa de programação: " + descricao)
+        }) { Text("Consultar no Chat") }
+        val mensagens by core.chat.mensagens.collectAsState(initial = emptyList())
+        mensagens.lastOrNull()?.takeIf { it.autor == "assistente" }?.let { Text(it.texto, maxLines = 8) }
         if (resultado.isNotBlank()) Text(resultado, style = MaterialTheme.typography.bodyMedium)
         Text("tarefas de programação:", style = MaterialTheme.typography.titleSmall)
         LazyColumn(Modifier.weight(1f)) {
@@ -573,10 +611,6 @@ fun ConfigPane(core: HugoCore, settings: SettingsStore) {
     var token by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
-    var provUrl by remember { mutableStateOf(settings.provedorUrl) }
-    var provKey by remember { mutableStateOf(settings.provedorChave) }
-    var provModel by remember { mutableStateOf(settings.provedorModelo) }
-    var modo by remember { mutableStateOf(settings.modoProcessamento) }
     var temaEscuro by remember { mutableStateOf(settings.temaEscuro) }
     var altoContraste by remember { mutableStateOf(settings.altoContraste) }
     var escalaTexto by remember { mutableStateOf(settings.escalaTexto) }
@@ -586,34 +620,7 @@ fun ConfigPane(core: HugoCore, settings: SettingsStore) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Modelos e IA", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Para respostas reais imediatas, configure um provedor remoto compatível com a API OpenAI " +
-                "(OpenAI, OpenRouter, Groq ou seu próprio servidor). O motor local assume quando estiver pronto.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        OutlinedTextField(value = provUrl, onValueChange = { provUrl = it }, singleLine = true,
-            label = { Text("Endereço do serviço (ex.: https://api.openai.com)") })
-        OutlinedTextField(value = provKey, onValueChange = { provKey = it }, singleLine = true,
-            label = { Text("Chave da API") })
-        OutlinedTextField(value = provModel, onValueChange = { provModel = it }, singleLine = true,
-            label = { Text("Modelo (ex.: gpt-4o-mini)") })
-        Text("Processamento:", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("automatico", "local", "remoto").forEach { opcao ->
-                OutlinedButton(
-                    onClick = { modo = opcao },
-                    border = if (modo == opcao) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
-                ) { Text(opcao) }
-            }
-        }
-        Button(onClick = {
-            settings.provedorUrl = provUrl.trim()
-            settings.provedorChave = provKey.trim()
-            settings.provedorModelo = provModel.trim()
-            settings.modoProcessamento = modo
-            msg = "provedor remoto salvo"
-        }) { Text("salvar provedor") }
+        ProviderPane(core, settings)
 
         Text("Acessibilidade", style = MaterialTheme.typography.titleMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {

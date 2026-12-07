@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.20
+- Configuração independente dos catálogos Gemini, OpenRouter, Workers AI e compatíveis.
+- OpenRouter com seleção de modelos de custo zero, texto progressivo e imagens. A inferência permanece bloqueada quando a tarifa não pode ser verificada.
+- Controles de envio do pedido, anexos e histórico. Memória pessoal fica local.
+
+
 ## [0.1.12] — correção da ponte JNI (2026-12-03)
 ### Corrigido (Chat não respondia — causa real, com evidência do dispositivo)
 - **`java.lang.UnsatisfiedLinkError: No implementation found for long

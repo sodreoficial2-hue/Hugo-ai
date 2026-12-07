@@ -13,7 +13,7 @@ import androidx.security.crypto.MasterKey
  */
 class SettingsStore(private val ctx: Context) {
 
-    private val prefs: SharedPreferences by lazy {
+    private val secretPrefs: SharedPreferences? by lazy {
         try {
             val mk = MasterKey.Builder(ctx)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -26,9 +26,32 @@ class SettingsStore(private val ctx: Context) {
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
         } catch (e: Exception) {
-            ctx.getSharedPreferences("hugo_settings_plain", Context.MODE_PRIVATE)
+            null
         }
     }
+
+    private val prefs: SharedPreferences get() = secretPrefs ?: ctx.getSharedPreferences("hugo_settings_plain", Context.MODE_PRIVATE)
+    private fun secret(k: String): String {
+        val secure = secretPrefs ?: return ""
+        val old = ctx.getSharedPreferences("hugo_settings_plain", Context.MODE_PRIVATE)
+        if (old.contains(k)) {
+            val copied = secure.contains(k) || secure.edit().putString(k, old.getString(k, "")).commit()
+            if (copied) old.edit().remove(k).apply()
+        }
+        return secure.getString(k, "").orEmpty()
+    }
+    private fun saveSecret(k: String, v: String) {
+        checkNotNull(secretPrefs) { "Armazenamento seguro indisponível." }.edit().putString(k, v).apply()
+    }
+    var permiteNuvem: Boolean
+        get() = prefs.getBoolean("nuvem_pedido", false)
+        set(v) { prefs.edit().putBoolean("nuvem_pedido",v).apply() }
+    var compartilharHistorico: Boolean
+        get() = prefs.getBoolean("nuvem_historico", false)
+        set(v) { prefs.edit().putBoolean("nuvem_historico",v).apply() }
+    var manual: String
+        get() = prefs.getString("provedor_manual", "").orEmpty()
+        set(v) { prefs.edit().putString("provedor_manual",v).apply() }
 
     var modoResposta: String
         get() = prefs.getString("modo_resposta", "Automático") ?: "Automático"
@@ -40,8 +63,8 @@ class SettingsStore(private val ctx: Context) {
         set(v) { prefs.edit().putString("prov_url", v).apply() }
 
     var provedorChave: String
-        get() = prefs.getString("prov_key", "").orEmpty()
-        set(v) { prefs.edit().putString("prov_key", v).apply() }
+        get() = secret("prov_key")
+        set(v) { saveSecret("prov_key", v) }
 
     var provedorModelo: String
         get() = prefs.getString("prov_model", "gpt-4o-mini").orEmpty()
@@ -54,8 +77,8 @@ class SettingsStore(private val ctx: Context) {
 
     /** Rede de provedores (JSON). Cada item: id, nome, url, modelo, chave, ativo, prioridade. */
     var provedoresJson: String
-        get() = prefs.getString("prov_list", "").orEmpty()
-        set(v) { prefs.edit().putString("prov_list", v).apply() }
+        get() = secret("prov_list")
+        set(v) { saveSecret("prov_list", v) }
 
     // ---- Acessibilidade ----
     var temaEscuro: Boolean

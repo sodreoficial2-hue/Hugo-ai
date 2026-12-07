@@ -56,9 +56,9 @@ class ChatFlow(private val core: HugoCore) {
         if (gerando) core.engines.cancelar()
     }
 
-    fun enviar(texto: String) = iniciar(texto, "", false)
+    fun enviar(texto: String, arquivo: Pair<String,String>? = null) = iniciar(texto, "", false, arquivo)
 
-    private fun iniciar(texto: String, anterior: String, retomando: Boolean) {
+    private fun iniciar(texto: String, anterior: String, retomando: Boolean, arquivo: Pair<String,String>? = null) {
         if (texto.isBlank() || _ocupado.value) return
         if (!retomando) _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario")
         incompleta.value = ""
@@ -73,6 +73,28 @@ class ChatFlow(private val core: HugoCore) {
                 val contexto = core.memory.buscar(texto, k = 4)
                 var pendencia = ""
                 val decisao = core.router.decidir(texto)
+
+                val modo = core.settings.modoProcessamento
+                fun tentarNuvem(): Boolean {
+                    if (interrompido || modo == "local" || !core.settings.permiteNuvem || retomando) return false
+                    val historico = if (core.settings.compartilharHistorico) _mensagens.value.dropLast(1)
+                        .filter { !it.erro }.takeLast(8).map { (if (it.autor == "usuario") "user" else "assistant") to it.texto.takeLast(3000) }
+                        else emptyList()
+                    val r = core.providers.completar(texto, emptyList(), historico, arquivo, { interrompido }) { parcial.value = it }
+                    if (!interrompido) {
+                        metrica.value = "Nuvem · ${r.provedor} · ${r.modelo}"
+                        responder(r.texto)
+                    } else if (parcial.value.isNotBlank()) responder(parcial.value)
+                    return true
+                }
+                val exigeNuvem = modo in setOf("manual", "remoto") || arquivo != null
+                val tentouNuvem = !retomando && (exigeNuvem || (modo == "automatico" && texto.length > 700))
+                if (tentouNuvem) {
+                    try { if (tentarNuvem()) return@launch }
+                    catch (e: Exception) { if (exigeNuvem) throw e }
+                    if (interrompido) return@launch
+                    if (exigeNuvem) error("Envio à nuvem indisponível. Confira o modo e a permissão nas configurações.")
+                }
 
                 // 1) Motor local (llama.cpp) — prioridade quando pronto.
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "carregando modelo local"
@@ -196,21 +218,7 @@ class ChatFlow(private val core: HugoCore) {
                 br.drael.hugo.core.diag.Diagnostico.estadoMotor = "local indisponível"
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "avaliando provedor remoto"
 
-                // 2) Rede de provedores remotos autorizados (failover automático).
-                if (core.settings.modoProcessamento != "local" && core.providers.configurados().isNotEmpty()) {
-                    val historico = _mensagens.value.takeLast(10).mapNotNull { m ->
-                        val role = when (m.autor) {
-                            "usuario" -> "user"
-                            else -> "assistant"
-                        }
-                        role to m.texto
-                    }
-                    val r = core.providers.completar(texto, contexto, historico)
-                    if (interrompido) return@launch
-                    responder(r.texto)
-                    core.memory.auditoria.gravar("chat", "remoto: ${r.provedor} · ${r.modelo}")
-                    return@launch
-                }
+                if (!tentouNuvem && tentarNuvem()) return@launch
 
                 // 3) Nenhum motor disponível — diagnóstico real, sem fingir resposta.
                 val motivo = core.models.ultimoErro
