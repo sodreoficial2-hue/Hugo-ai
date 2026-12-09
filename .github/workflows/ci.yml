@@ -238,7 +238,7 @@ jobs:
           ram-size: 6144M
           disk-size: 10000M
           emulator-boot-timeout: 600
-          script: bash .github/scripts/startup-smoke.sh
+          script: bash source/.github/scripts/startup-smoke.sh
       - name: Publica e confere o APK da Release
         env:
           GH_TOKEN: ${{ github.token }}
