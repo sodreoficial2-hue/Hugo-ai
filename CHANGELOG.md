@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.26] — correção da autorização de processamento em nuvem (2026-12-09)
+### Corrigido
+- **"Somente nuvem" agora funciona sem procedimentos adicionais.** Antes, selecionar esse modo não
+  autorizava o envio externo (a permissão `permiteNuvem` permanecia `false`), então o Chat bloqueava
+  com "Envio à nuvem desativado nas configurações".
+- **Confirmação acessível.** Ao selecionar "Somente nuvem" sem autorização prévia, o app abre um
+  diálogo (compatível com TalkBack) explicando que as mensagens e anexos serão enviados aos provedores
+  externos gratuitos configurados. Ao confirmar, a autorização é salva e o modo passa a funcionar
+  imediatamente.
+
 ## [0.1.24] — envio e processamento de fotos e documentos (2026-12-09)
 ### Corrigido
 - **Anexos agora são efetivamente processados.** Antes, ao anexar uma foto/documento, apenas o texto

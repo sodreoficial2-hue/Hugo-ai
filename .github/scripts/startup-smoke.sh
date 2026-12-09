@@ -39,7 +39,7 @@ adb root
 adb wait-for-device
 adb shell restorecon -RF /data/user/0/br.drael.hugo/files
 adb shell run-as "$pkg" ls -lZ files/modelos
-adb install --no-incremental -r Hugo-AI-v0.1.25.apk
+adb install --no-incremental -r Hugo-AI-v0.1.26.apk
 adb shell am force-stop "$pkg"
 # Marcadores do dispositivo descartável do CI.
 adb shell run-as "$pkg" rm -f files/autoteste_inferencia.txt files/autoteste_versao.txt
@@ -145,7 +145,7 @@ grep -E 'modelo=qwen3-4b.*interrompido=true' rota.log
 grep -E 'modelo=qwen3-1-7b.*interrompido=false' rota.log
 wait_ui 'Enviar mensagem'
 tap_control android.widget.EditText
-adb shell input text 'Escreva%sa%slista%scompleta%sdos%snumeros%sde%s1%sate%s120,%sem%sordem,%sseparados%spor%svirgulas,%ssem%spular%snenhum.'
+adb shell input text 'Escreva%sa%slista%scompleta%sdos%snumeros%sde%s1%sate%s120,%sem%sordem,%sseparados%sob%svirgulas,%ssem%spular%snenhum.'
 adb shell input keyevent 4
 tap_control 'Enviar mensagem'
 for tentativa in {1..240}; do
@@ -182,7 +182,7 @@ PY
     echo "Toque no módulo Programação em $x $y"
     adb shell input tap "$x" "$y"
   elif python3 - <<'PY' > tap.txt
-import re, xml.etree.ElementTree as ET
+import re, xml.2 ElementTree as ET
 nodes = list(ET.parse("window.xml").iter("node"))
 n = next(n for n in nodes if n.get("content-desc") == "Abrir menu de módulos")
 l,t,r,b = map(int,re.findall(r"\d+",n.get("bounds")))

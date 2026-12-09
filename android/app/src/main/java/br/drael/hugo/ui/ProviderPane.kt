@@ -19,6 +19,7 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
     var mode by remember { mutableStateOf(settings.modoProcessamento) }
     var allowed by remember { mutableStateOf(settings.permiteNuvem) }
     var history by remember { mutableStateOf(settings.compartilharHistorico) }
+    var pedirAutorizacao by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Text("Provedores de inteligência artificial", style = MaterialTheme.typography.titleLarge)
     Text("Somente modelos gratuitos. Saldo restante desconhecido.")
@@ -29,7 +30,13 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
         Text("Compartilhar histórico recente: " + if (history) "sim" else "não")
     }
     for ((id, label) in mapOf("automatico" to "Automático", "local" to "Somente local", "remoto" to "Somente nuvem", "manual" to "Manual", "economia" to "Economia máxima")) {
-        OutlinedButton(onClick = { mode = id; settings.modoProcessamento = id }) {
+        OutlinedButton(onClick = {
+            mode = id
+            settings.modoProcessamento = id
+            // "Somente nuvem" exige autorização explícita de envio externo.
+            // Se ainda não autorizada, pede confirmação acessível imediatamente.
+            if (id == "remoto" && !allowed) pedirAutorizacao = true
+        }) {
             Text(label + if (mode == id) " selecionado" else "")
         }
     }
@@ -37,6 +44,29 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
     val choices = builtin.map { it.id to it.nome } + entries.filter { e -> builtin.none { it.id == e.id } }.map { it.id to it.nome }
     choices.forEach { (id,name) -> OutlinedButton(onClick = { selected = id }) { Text(name) } }
     OutlinedButton(onClick = { selected = "custom-" + java.util.UUID.randomUUID() }) { Text("Adicionar provedor personalizado") }
+    if (pedirAutorizacao) {
+        AlertDialog(
+            onDismissRequest = { pedirAutorizacao = false },
+            title = { Text("Autorizar processamento em nuvem") },
+            text = {
+                Text(
+                    "O modo \"Somente nuvem\" envia suas mensagens e anexos para os provedores externos " +
+                        "gratuitos que você configurou. Deseja autorizar esse envio? " +
+                        "Você pode revogar a qualquer momento em Configurações."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    allowed = true
+                    settings.permiteNuvem = true
+                    pedirAutorizacao = false
+                }) { Text("Autorizar") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { pedirAutorizacao = false }) { Text("Agora não") }
+            }
+        )
+    }
     if (selected.isEmpty()) return
     key(selected) {
         val preset = builtin.find { it.id == selected }

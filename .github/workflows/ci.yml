@@ -103,7 +103,7 @@ jobs:
       - name: Sube artefato APK
         uses: actions/upload-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.25
+          name: hugo-ai-debug-v0.1.26
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -114,7 +114,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.25
+          name: hugo-ai-debug-v0.1.26
       - name: Confere lib nativa no APK
         run: |
           mkdir -p apk && unzip -o -q app-debug.apk -d apk
@@ -142,7 +142,7 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: always() && needs.server.result == 'success' && (needs.android.result == 'success' || (needs.android.result == 'skipped' && contains(github.event.head_commit.message, '[reusar build 47759728074]'))) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.25]'))
+    if: always() && needs.server.result == 'success' && (needs.android.result == 'success' || (needs.android.result == 'skipped' && contains(github.event.head_commit.message, '[reusar build 47759728074]'))) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.26]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
@@ -167,13 +167,13 @@ jobs:
       - uses: actions/download-artifact@v4
         if: needs.android.result == 'skipped'
         with:
-          name: hugo-ai-debug-v0.1.25
+          name: hugo-ai-debug-v0.1.26
           github-token: ${{ github.token }}
           run-id: 47759728074
       - uses: actions/download-artifact@v4
         if: needs.android.result == 'success'
         with:
-          name: hugo-ai-debug-v0.1.25
+          name: hugo-ai-debug-v0.1.26
       - uses: actions/download-artifact@v4
         with:
           name: testes-anexos
@@ -190,28 +190,28 @@ jobs:
           jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
           unset SIGNING
           "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out anexos-test.apk app-debug-androidTest.apk
-          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.25.apk app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.25.apk
-          unzip -tq Hugo-AI-v0.1.25.apk
-          "$tools/aapt" dump badging Hugo-AI-v0.1.25.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.25'" "$work/badging"
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.26.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.26.apk
+          unzip -tq Hugo-AI-v0.1.26.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.26.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.26'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Hugo-AI-v0.1.25.apk") as apk:
+          with ZipFile("Hugo-AI-v0.1.26.apk") as apk:
               libs = [p for p in apk.namelist() if p.startswith("lib/arm64-v8a/")]
               print("libs nativas:", libs)
               assert any("libhugo_native.so" in p for p in libs), "libhugo_native.so ausente"
           PY
-          sha256sum Hugo-AI-v0.1.25.apk | tee Hugo-AI-v0.1.25.apk.sha256
+          sha256sum Hugo-AI-v0.1.26.apk | tee Hugo-AI-v0.1.26.apk.sha256
       - name: Guarda o APK assinado e seu checksum
         uses: actions/upload-artifact@v4
         with:
-          name: Hugo-AI-v0.1.25-assinado
+          name: Hugo-AI-v0.1.26-assinado
           path: |
-            Hugo-AI-v0.1.25.apk
-            Hugo-AI-v0.1.25.apk.sha256
+            Hugo-AI-v0.1.26.apk
+            Hugo-AI-v0.1.26.apk.sha256
           if-no-files-found: error
       - name: Prepara teste de atualização (base publicada v0.1.19)
         env:
@@ -226,7 +226,7 @@ jobs:
         with:
           path: source
           persist-credentials: false
-      - name: Testa abertura e navegação no Android 16
+      - name: Teste de atualização e fumaça no emulador Android 16
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -238,14 +238,12 @@ jobs:
           ram-size: 6144M
           disk-size: 10000M
           emulator-boot-timeout: 600
-          script: bash source/.github/scripts/startup-smoke.sh
+          script: bash .github/scripts/startup-smoke.sh
       - name: Publica e confere o APK da Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.25 Hugo-AI-v0.1.25.apk Hugo-AI-v0.1.25.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.25" --notes "Leitura de fotografias e Office, seleção por modalidade e respeito ao modo de processamento." 
-          gh release download v0.1.25 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
-          cmp Hugo-AI-v0.1.25.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.25.apk"
-
-
+          gh release create v0.1.26 Hugo-AI-v0.1.26.apk Hugo-AI-v0.1.26.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.26" --notes "Correção da autorização de processamento em nuvem: ao selecionar 'Somente nuvem' sem autorização prévia, o app agora pede confirmação acessível e autoriza o envio automaticamente — sem exigir procedimentos adicionais." 
+          gh release download v0.1.26 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.26.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.26.apk"
