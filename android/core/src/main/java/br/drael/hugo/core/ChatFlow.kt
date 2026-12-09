@@ -61,6 +61,15 @@ class ChatFlow(private val core: HugoCore) {
         iniciar(perguntaPendente, _mensagens.value.lastOrNull()?.texto.orEmpty(), true)
     }
 
+    fun repetirComAnexos() {
+        if (_ocupado.value || _mensagens.value.lastOrNull()?.erro != true) return
+        val pedido = _mensagens.value.lastOrNull { it.autor == "usuario" } ?: return
+        if (pedido.anexos.isNotEmpty()) {
+            _mensagens.value = _mensagens.value.dropLast(2)
+            enviar(pedido.texto, pedido.anexos)
+        }
+    }
+
     fun novaConversa() {
         incompleta.value = ""
         _mensagens.value = emptyList()
@@ -88,7 +97,8 @@ class ChatFlow(private val core: HugoCore) {
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "buscando memória"
                 // A memória semântica é um complemento: se ela falhar (modelo de
                 // embedding ausente, índice corrompido), a conversa continua normalmente.
-                val contexto = runCatching { core.memory.buscar(texto, k = 4) }.getOrElse {
+                val modo = core.settings.modoProcessamento
+                val contexto = if (modo in setOf("remoto","manual")) emptyList() else runCatching { core.memory.buscar(texto, k = 4) }.getOrElse {
                     android.util.Log.w("HugoRota", "memória semântica indisponível: ${it.message}")
                     emptyList()
                 }
@@ -96,7 +106,6 @@ class ChatFlow(private val core: HugoCore) {
                 var motivoNuvem = ""
                 val decisao = core.router.decidir(texto)
 
-                val modo = core.settings.modoProcessamento
                 // Extração local de texto de documentos; imagens/documentos não-extraíveis
                 // exigem um provedor multimodal autorizado (o motor local é textual).
                 val textoExtraido = anexos.mapNotNull { it.texto.takeIf { t -> t.isNotBlank() } }
@@ -110,6 +119,7 @@ class ChatFlow(private val core: HugoCore) {
                     val historico = if (core.settings.compartilharHistorico) _mensagens.value.dropLast(1)
                         .filter { !it.erro }.takeLast(8).map { (if (it.autor == "usuario") "user" else "assistant") to it.texto.takeLast(3000) }
                         else emptyList()
+                    metrica.value = "Consultando provedores externos compatíveis"
                     val r = core.providers.completar(promptNuvem, emptyList(), historico, anexosNuvem, { interrompido }) { parcial.value = it }
                     if (!interrompido) {
                         metrica.value = "Nuvem · ${r.provedor} · ${r.modelo}"
@@ -119,8 +129,9 @@ class ChatFlow(private val core: HugoCore) {
                 }
                 // A nuvem é uma ALTERNATIVA, nunca um requisito. Só o modo "local"
                 // (ou a ausência de autorização) impede o envio para fora.
-                val nuvemBloqueada = modo == "local" || !core.settings.permiteNuvem
-                val exigeNuvem = precisaMultimodal || br.drael.hugo.core.engine.CloudCatalog.outputType(texto) != "text"
+                                val exigeNuvem = precisaMultimodal || br.drael.hugo.core.engine.CloudCatalog.outputType(texto) != "text"
+                val rotaPedido = RotaPedido.decidir(modo, core.settings.permiteNuvem, exigeNuvem)
+                val nuvemBloqueada = !rotaPedido.nuvem
                 val prefereNuvem = modo in setOf("manual", "remoto")
                 val tentouNuvem = !retomando && !nuvemBloqueada &&
                     (exigeNuvem || prefereNuvem || (modo == "automatico" && texto.length > 700))
@@ -134,15 +145,12 @@ class ChatFlow(private val core: HugoCore) {
                     }
                     if (interrompido) return@launch
                 }
-                if (precisaMultimodal) {
+                if (!rotaPedido.local) {
                     // O motor local é textual: não pode analisar imagem/documento não-extraível.
                     responder(
-                        "Não consegui analisar este anexo neste aparelho.\n\n" +
-                            "Imagens e documentos não-extraíveis precisam de um provedor externo " +
-                            "multimodal (por exemplo, Google Gemini).\n" +
-                            (if (motivoNuvem.isNotBlank()) "Motivo: $motivoNuvem\n\n" else "\n") +
-                            "O arquivo foi preservado na mensagem; você pode tentar novamente após " +
-                            "configurar a nuvem em Configurações > Modelos e IA.",
+                        (if (modo == "local") "O motor local não pode executar esta tarefa multimodal."
+                        else if (nuvemBloqueada) "Envio à nuvem desativado nas configurações."
+                        else "Nenhum provedor externo autorizado e compatível concluiu o pedido. " + motivoNuvem),
                         erro = true
                     )
                     return@launch

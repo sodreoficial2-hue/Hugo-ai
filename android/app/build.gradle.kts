@@ -1,7 +1,7 @@
 // HUGO AI — versão centralizada (única fonte de verdade).
 // O CI valida o APK contra estes valores; não duplicar versões em outros arquivos.
-val hugoVersionCode = 24
-val hugoVersionName = "0.1.24"
+val hugoVersionCode = 25
+val hugoVersionName = "0.1.25"
 
 plugins {
     id("com.android.application")
@@ -9,10 +9,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
+    packaging.resources.merges += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES")
     namespace = "br.drael.hugo"
     compileSdk = 35
     defaultConfig {
         applicationId = "br.drael.hugo"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 30
         targetSdk = 35
         versionCode = hugoVersionCode
@@ -46,6 +48,8 @@ android {
     }
 }
 dependencies {
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
     implementation(project(":core"))
     implementation("androidx.compose.ui:ui:1.7.3")
     implementation("androidx.compose.material3:material3:1.2.1")

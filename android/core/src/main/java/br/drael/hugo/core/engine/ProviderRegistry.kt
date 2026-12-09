@@ -128,11 +128,12 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 check(!cancelado()) { "Interrompido" }
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
                 check(p.id in CloudCatalog.compatible || p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
-                val tipo = CloudCatalog.inputType(anexos.firstOrNull()?.mime)
+                val tipos = if (anexos.isEmpty()) setOf("text") else anexos.map { CloudCatalog.inputType(it.mime) }.toSet()
+                if (p.id == "cloudflare" && anexos.size > 1) continue
                 val catalog = CloudCatalog.list(p, verifyAccount = true)
                 if (p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
                 if (catalog.none { it.free } && !verified(p)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
-                val modelos = catalog.filter { (it.free || verified(p)) && tipo in it.inputs && output in it.outputs }
+                val modelos = catalog.filter { (it.free || verified(p)) && it.inputs.containsAll(tipos) && output in it.outputs }
                     .sortedByDescending { model ->
                         val coding = Regex("código|programação|kotlin|python|depur", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
                         when {
@@ -143,6 +144,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
                         }
                     }
                 val modelo = modelos.firstOrNull { p.modelo.isBlank() || it.id == p.modelo }
+                    ?: modelos.firstOrNull { anexos.isNotEmpty() && settings.modoProcessamento != "manual" }
                     ?: error("Nenhum modelo gratuito compatível")
                 check(!cancelado()) { "Interrompido" }
                 val r = when (p.id) {

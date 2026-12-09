@@ -26,6 +26,7 @@ android {
     }
 }
 dependencies {
+    implementation("org.apache.poi:poi-scratchpad:5.4.1")
     testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

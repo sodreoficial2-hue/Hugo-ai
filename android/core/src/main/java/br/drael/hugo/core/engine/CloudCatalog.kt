@@ -166,6 +166,7 @@ internal object CloudCatalog {
                 if (p.id == "gemini") CloudModel(id, setOf("text","image","file"),
                     freeGemma(id) && "generateContent" in strings(row.optJSONArray("supportedGenerationMethods")))
                 else if (p.id == "gemini-openai") CloudModel(id, setOf("text","image"), freeGemma(id))
+                else if (p.id == "groq" && id == "qwen/qwen3.8-27b") CloudModel(id, setOf("text","image"), false)
                 else if (p.id in compatible) CloudModel(id, setOf("text"), false)
                 else if (p.id == "cloudflare") {
                     val task = row.optJSONObject("task")?.optString("name").orEmpty()

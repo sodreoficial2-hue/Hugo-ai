@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir -p ci-logs
           set -o pipefail
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest :core:testDebugUnitTest --stacktrace 2>&1 | tee ci-logs/build.log
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :core:testDebugUnitTest --stacktrace 2>&1 | tee ci-logs/build.log
       - name: Publica o erro exato de compilacao como anotacao
         if: failure()
         working-directory: android
@@ -95,10 +95,15 @@ jobs:
           name: ci-build-log
           path: android/ci-logs/
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testes-anexos
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
       - name: Sube artefato APK
         uses: actions/upload-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.24
+          name: hugo-ai-debug-v0.1.25
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -109,7 +114,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: hugo-ai-debug-v0.1.24
+          name: hugo-ai-debug-v0.1.25
       - name: Confere lib nativa no APK
         run: |
           mkdir -p apk && unzip -o -q app-debug.apk -d apk
@@ -137,7 +142,7 @@ jobs:
           echo "servidor OK"
 
   publish:
-    if: always() && needs.server.result == 'success' && (needs.android.result == 'success' || (needs.android.result == 'skipped' && contains(github.event.head_commit.message, '[reusar build 47759728074]'))) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.24]'))
+    if: always() && needs.server.result == 'success' && (needs.android.result == 'success' || (needs.android.result == 'skipped' && contains(github.event.head_commit.message, '[reusar build 47759728074]'))) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[entrega 0.1.25]'))
     needs: [android, server]
     runs-on: ubuntu-24.04
     permissions:
@@ -162,13 +167,16 @@ jobs:
       - uses: actions/download-artifact@v4
         if: needs.android.result == 'skipped'
         with:
-          name: hugo-ai-debug-v0.1.24
+          name: hugo-ai-debug-v0.1.25
           github-token: ${{ github.token }}
           run-id: 47759728074
       - uses: actions/download-artifact@v4
         if: needs.android.result == 'success'
         with:
-          name: hugo-ai-debug-v0.1.24
+          name: hugo-ai-debug-v0.1.25
+      - uses: actions/download-artifact@v4
+        with:
+          name: testes-anexos
       - name: Assina com a identidade permanente do projeto
         env:
           SIGNING: ${{ secrets.HUGO_ANDROID_SIGNING }}
@@ -181,34 +189,35 @@ jobs:
           jq -er .pkcs8 <<< "$SIGNING" | base64 -d > "$work/key.der"
           jq -er .certificate <<< "$SIGNING" | base64 -d > "$work/cert.der"
           unset SIGNING
-          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.24.apk app-debug.apk
-          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.24.apk
-          unzip -tq Hugo-AI-v0.1.24.apk
-          "$tools/aapt" dump badging Hugo-AI-v0.1.24.apk > "$work/badging"
-          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.24'" "$work/badging"
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out anexos-test.apk app-debug-androidTest.apk
+          "$tools/apksigner" sign --key "$work/key.der" --cert "$work/cert.der" --out Hugo-AI-v0.1.25.apk app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs Hugo-AI-v0.1.25.apk
+          unzip -tq Hugo-AI-v0.1.25.apk
+          "$tools/aapt" dump badging Hugo-AI-v0.1.25.apk > "$work/badging"
+          grep -E "^package: name='br.drael.hugo'.*versionName='0.1.25'" "$work/badging"
           grep -Fx "sdkVersion:'30'" "$work/badging"
           grep -Fx "targetSdkVersion:'35'" "$work/badging"
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile("Hugo-AI-v0.1.24.apk") as apk:
+          with ZipFile("Hugo-AI-v0.1.25.apk") as apk:
               libs = [p for p in apk.namelist() if p.startswith("lib/arm64-v8a/")]
               print("libs nativas:", libs)
               assert any("libhugo_native.so" in p for p in libs), "libhugo_native.so ausente"
           PY
-          sha256sum Hugo-AI-v0.1.24.apk | tee Hugo-AI-v0.1.24.apk.sha256
+          sha256sum Hugo-AI-v0.1.25.apk | tee Hugo-AI-v0.1.25.apk.sha256
       - name: Guarda o APK assinado e seu checksum
         uses: actions/upload-artifact@v4
         with:
-          name: Hugo-AI-v0.1.24-assinado
+          name: Hugo-AI-v0.1.25-assinado
           path: |
-            Hugo-AI-v0.1.24.apk
-            Hugo-AI-v0.1.24.apk.sha256
+            Hugo-AI-v0.1.25.apk
+            Hugo-AI-v0.1.25.apk.sha256
           if-no-files-found: error
       - name: Prepara teste de atualização (base publicada v0.1.19)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.22 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
+          gh release download v0.1.24 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir anterior
           sudo chmod a+rw /dev/kvm
           # O emulador e a imagem precisam compartilhar o disco com o SDK.
           sudo rm -rf /usr/local/lib/android/sdk/ndk /usr/share/dotnet /opt/ghc
@@ -235,8 +244,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create v0.1.24 Hugo-AI-v0.1.24.apk Hugo-AI-v0.1.24.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.24" --notes "Correção do envio de fotos e documentos: os anexos agora são efetivamente processados (antes só o texto ia ao modelo). Suporte a múltiplos arquivos por mensagem, extração local de texto de documentos, roteamento multimodal (imagens/PDF/Office → provedor externo autorizado; nunca para modelo textual), persistência dos anexos no histórico e tratamento acessível de erros." 
-          gh release download v0.1.24 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
-          cmp Hugo-AI-v0.1.24.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.24.apk"
+          gh release create v0.1.25 Hugo-AI-v0.1.25.apk Hugo-AI-v0.1.25.apk.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Hugo AI v0.1.25" --notes "Leitura de fotografias e Office, seleção por modalidade e respeito ao modo de processamento." 
+          gh release download v0.1.25 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/release"
+          cmp Hugo-AI-v0.1.25.apk "$RUNNER_TEMP/release/Hugo-AI-v0.1.25.apk"
 
 

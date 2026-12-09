@@ -242,49 +242,49 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
     var attachmentState by remember { mutableStateOf("") }
     var reading by remember { mutableStateOf(false) }
     val attachScope = rememberCoroutineScope()
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) attachScope.launch {
-            reading = true
+    var pendentes by remember { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    fun preparar(uris: List<android.net.Uri>) {
+        if (reading || uris.isEmpty()) return
+        reading = true
+        pendentes = uris
+        attachmentState = "Lendo anexos…"
+        attachScope.launch {
             try {
-                val lidos = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    uris.mapNotNull { uri ->
-                        runCatching {
-                            val mime = activity.contentResolver.getType(uri).orEmpty()
-                            val nome = activity.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                                val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                                if (i >= 0) c.getString(i) else uri.lastPathSegment.orEmpty()
-                            } ?: uri.lastPathSegment.orEmpty()
-                            val out = java.io.ByteArrayOutputStream()
-                            activity.contentResolver.openInputStream(uri)!!.use { input ->
-                                val buf = ByteArray(8192)
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    require(out.size() + n <= 8 * 1024 * 1024) { "Selecione um arquivo de até 8 MB." }
-                                    out.write(buf, 0, n)
-                                }
-                            }
-                            val bytes = out.toByteArray()
-                            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                            br.drael.hugo.core.Anexo(
-                                nome = nome,
-                                mime = mime,
-                                tamanho = bytes.size.toLong(),
-                                base64 = base64,
-                                texto = br.drael.hugo.core.ExtratorDocumento.extrair(nome, mime, base64)
-                            )
-                        }.getOrNull()
+                val novos = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    require(uris.size + attachment.size <= 8) { "Escolha até oito anexos." }
+                    var total = attachment.sumOf { it.tamanho }
+                    uris.map { uri ->
+                        br.drael.hugo.core.LeitorAnexo.ler(activity.contentResolver,uri).also {
+                            total += it.tamanho
+                            require(total <= 16*1024*1024) { "Os anexos preparados excedem 16 MB." }
+                        }
                     }
                 }
-                attachment = attachment + lidos
-                attachmentState = if (lidos.isNotEmpty()) "${lidos.size} arquivo(s) anexado(s)."
-                    else "Não foi possível ler o(s) arquivo(s) selecionado(s)."
-            } catch (e: Exception) { attachmentState = "Falha ao ler arquivo (limite de 8 MB por arquivo)." }
-            finally { reading = false }
+                attachment = attachment + novos
+                pendentes = emptyList()
+                attachmentState = "${attachment.size} anexo(s) pronto(s) para envio."
+            } catch (e: Exception) {
+                attachmentState = when (e) {
+                    is SecurityException -> "O Android negou acesso. Selecione novamente."
+                    is java.io.FileNotFoundException -> "Arquivo indisponível no aplicativo de origem."
+                    is android.graphics.ImageDecoder.DecodeException -> "Não foi possível decodificar a imagem."
+                    is IllegalArgumentException -> when (e.message) {
+                        "Documento Office antigo. Salve como DOCX, XLSX ou PDF.", "Arquivo vazio.",
+                        "Escolha até oito anexos.", "Os anexos preparados excedem 16 MB.",
+                        "Documento muito longo para análise integral.", "O documento não contém texto ou células legíveis.",
+                        "Arquivo maior que 8 MB." -> e.message.orEmpty()
+                        else -> "Formato de arquivo inválido."
+                    }
+                    else -> "Falha de leitura do arquivo."
+                }
+            } finally { reading = false }
         }
     }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> if (uris.isNotEmpty()) preparar(uris) }
+    val processamento by settings.processamento.collectAsState()
+    val clipboardAnexo = androidx.compose.ui.platform.LocalClipboardManager.current
     val listState = rememberLazyListState()
 
     LaunchedEffect(mensagens.size) {
@@ -315,8 +315,9 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
             ) { Text(if (core.voice.falaAtiva) "voz: ligada" else "voz: desligada") }
         }
 
+        Text("Processamento: " + settings.rotuloProcessamento(processamento))
         androidx.compose.foundation.layout.Box {
-            OutlinedButton(onClick = { menu = true }) { Text("Modo: $modo") }
+            OutlinedButton(onClick = { menu = true }) { Text("Desempenho: $modo") }
             androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 modos.forEach { opcao ->
                     androidx.compose.material3.DropdownMenuItem(text = { Text(opcao) }, onClick = {
@@ -330,6 +331,9 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
         if (!ocupado && incompleta.isNotBlank()) {
             Text(incompleta)
             OutlinedButton(onClick = { core.chat.continuar() }) { Text("Continuar resposta") }
+        }
+        if (!ocupado && mensagens.lastOrNull()?.erro == true && mensagens.dropLast(1).lastOrNull()?.anexos?.isNotEmpty() == true) {
+            OutlinedButton(onClick = { core.chat.repetirComAnexos() }) { Text("Reenviar pedido com os anexos") }
         }
         if (metrica.isNotBlank()) Text(metrica, style = MaterialTheme.typography.bodySmall)
         LazyColumn(
@@ -375,6 +379,15 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                     maxLines = 6
                 )
                 if (attachmentState.isNotBlank()) Text(attachmentState)
+                if (pendentes.isNotEmpty() && !reading) {
+                    OutlinedButton(onClick = { preparar(pendentes) }) { Text("Tentar leitura novamente") }
+                    OutlinedButton(onClick = { pendentes = emptyList(); attachmentState = "" }) { Text("Descartar seleção com falha") }
+                }
+                if (attachmentState.isNotBlank() || metrica.isNotBlank()) OutlinedButton(onClick = {
+                    clipboardAnexo.setText(androidx.compose.ui.text.AnnotatedString(
+                        "Processamento: " + settings.rotuloProcessamento(processamento) +
+                        ". " + attachmentState + ". " + metrica))
+                }) { Text("Copiar diagnóstico do envio") }
                 attachment.forEach { a ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -414,7 +427,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                             else {
                                 escutando = true
                                 core.voice.iniciarTranscricao(activity) { t ->
-                                    if (t.isNotBlank()) core.chat.enviar(t)
+                                    if (t.isNotBlank()) texto = t
                                     escutando = false
                                 }
                             }
@@ -427,11 +440,11 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                         onClick = {
                             if (ocupado) { core.chat.parar(); return@Button }
                             val t = texto.trim()
-                            if ((t.isNotEmpty() || attachment.isNotEmpty()) && !reading) {
+                            if ((t.isNotEmpty() || attachment.isNotEmpty()) && !reading && pendentes.isEmpty()) {
                                 core.chat.enviar(t, attachment); texto = ""; attachment = emptyList(); attachmentState = ""
                             }
                         },
-                        enabled = ocupado || texto.isNotBlank() || attachment.isNotEmpty(),
+                        enabled = ocupado || (!reading && pendentes.isEmpty() && (texto.isNotBlank() || attachment.isNotEmpty())),
                         modifier = Modifier.semantics { contentDescription = if (ocupado) "Interromper" else "Enviar mensagem" }
                     ) { Text(if (ocupado) "Interromper" else "enviar") }
                 }

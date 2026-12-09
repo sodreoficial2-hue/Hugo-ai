@@ -45,6 +45,6 @@ class HugoApp : Application() {
         
         // Autoteste REAL de inferência com o modelo já baixado (uma vez por versão).
         // Registra cada etapa e o motivo exato de qualquer falha.
-        appScope.launch { synchronized(core.models) { AutotesteJni.executar() }; AutotesteInferencia.executarSeNecessario(core) }
+        appScope.launch { if (core.settings.modoProcessamento in setOf("remoto","manual")) return@launch; synchronized(core.models) { AutotesteJni.executar() }; AutotesteInferencia.executarSeNecessario(core) }
     }
 }

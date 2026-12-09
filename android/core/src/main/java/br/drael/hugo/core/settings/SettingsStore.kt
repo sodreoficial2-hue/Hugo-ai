@@ -71,9 +71,19 @@ class SettingsStore(private val ctx: Context) {
         set(v) { prefs.edit().putString("prov_model", v).apply() }
 
     /** local | remoto | automatico */
+    private val fluxoModo by lazy { kotlinx.coroutines.flow.MutableStateFlow(modoProcessamento) }
+    val processamento: kotlinx.coroutines.flow.StateFlow<String> get() = fluxoModo
+    fun rotuloProcessamento(v: String) = when(v) {
+        "remoto" -> "Somente nuvem"
+        "local" -> "Somente local"
+        "manual" -> "Manual"
+        "economia" -> "Economia máxima"
+        else -> "Automático"
+    }
+
     var modoProcessamento: String
         get() = prefs.getString("modo", "automatico").orEmpty()
-        set(v) { prefs.edit().putString("modo", v).apply() }
+        set(v) { prefs.edit().putString("modo", v).apply(); fluxoModo.value = v }
 
     /** Rede de provedores (JSON). Cada item: id, nome, url, modelo, chave, ativo, prioridade. */
     var provedoresJson: String
