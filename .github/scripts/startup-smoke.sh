@@ -259,4 +259,4 @@ echo "PASS: atualização, primeira tela, navegação e envio de mensagem API 36
 
 adb install -r anexos-test.apk
 adb shell am instrument -w br.drael.hugo.test/androidx.test.runner.AndroidJUnitRunner | tee anexos-result.txt
-grep -Eq '^OK \\([1-9][0-9]* tests?\\)' anexos-result.txt
+grep -Eq '^OK [(][1-9][0-9]* tests?[)]' anexos-result.txt
