@@ -41,7 +41,16 @@ internal object CloudCatalog {
         mime.startsWith("audio/") -> "audio"
         mime.startsWith("video/") -> "video"
         mime == "application/pdf" -> "file"
-        else -> error("Formato de anexo incompatível.")
+        mime.startsWith("text/") -> "text"
+        mime in setOf(
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.ms-excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.oasis.opendocument.text",
+            "application/vnd.oasis.opendocument.spreadsheet"
+        ) -> "file"
+        else -> "text"
     }
 
     val compatible = mapOf(
@@ -154,7 +163,7 @@ internal object CloudCatalog {
                 val price = row.optJSONObject("pricing")
                 val free = p.id == "openrouter" && price != null &&
                     zeroPrice(id, price.keys().asSequence().associateWith { price.optString(it) })
-                if (p.id == "gemini") CloudModel(id, setOf("text","image"),
+                if (p.id == "gemini") CloudModel(id, setOf("text","image","file"),
                     freeGemma(id) && "generateContent" in strings(row.optJSONArray("supportedGenerationMethods")))
                 else if (p.id == "gemini-openai") CloudModel(id, setOf("text","image"), freeGemma(id))
                 else if (p.id in compatible) CloudModel(id, setOf("text"), false)
@@ -172,4 +181,5 @@ internal object CloudCatalog {
         } finally { conn.disconnect() }
     }
 }
+
 

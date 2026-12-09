@@ -1,5 +1,6 @@
 package br.drael.hugo.core.engine
 
+import br.drael.hugo.core.Anexo
 import br.drael.hugo.core.settings.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,7 +30,7 @@ class RemoteProvider(private val settings: SettingsStore) {
 
     companion object {
         internal fun workers(p: ProviderRegistry.ProvedorConfig, model: String, prompt: String,
-            history: List<Pair<String,String>>, file: Pair<String,String>?): Resultado {
+            history: List<Pair<String,String>>, anexos: List<Anexo>): Resultado {
             require(model.matches(Regex("@[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+")))
             val base = CloudCatalog.base("cloudflare",p.url).removeSuffix("/v1")
             val conn = URI("$base/run/$model").toURL().openConnection() as HttpURLConnection
@@ -43,10 +44,11 @@ class RemoteProvider(private val settings: SettingsStore) {
                 if (model == "@cf/black-forest-labs/flux-1-schnell") {
                     conn.setRequestProperty("Content-Type","application/json")
                     conn.outputStream.use { it.write(JSONObject().put("prompt",prompt).toString().toByteArray()) }
-                } else if (file != null) {
-                    require(model == "@cf/openai/whisper" && file.first.startsWith("audio/"))
+                } else if (anexos.isNotEmpty()) {
+                    require(model == "@cf/openai/whisper" && anexos.any { it.mime.startsWith("audio/") })
+                    val audio = anexos.first { it.mime.startsWith("audio/") }
                     conn.setRequestProperty("Content-Type","application/octet-stream")
-                    conn.outputStream.use { it.write(android.util.Base64.decode(file.second,android.util.Base64.DEFAULT)) }
+                    conn.outputStream.use { it.write(android.util.Base64.decode(audio.base64,android.util.Base64.DEFAULT)) }
                 } else {
                     val turns = JSONArray()
                     history.forEach { (role,msg) -> turns.put(JSONObject().put("role",role).put("content",msg)) }
@@ -62,14 +64,14 @@ class RemoteProvider(private val settings: SettingsStore) {
                     check(image.length in 1..12000000)
                     return Resultado("Imagem gerada.",model,image = image)
                 }
-                val text = data.getJSONObject("result").getString(if (file == null) "response" else "text")
+                val text = data.getJSONObject("result").getString(if (anexos.isEmpty()) "response" else "text")
                 check(text.isNotBlank())
                 return Resultado(text,model)
             } finally { conn.disconnect() }
         }
 
         internal fun gemini(p: ProviderRegistry.ProvedorConfig, model: String, prompt: String,
-            history: List<Pair<String,String>>, file: Pair<String,String>?, cancelled: () -> Boolean,
+            history: List<Pair<String,String>>, anexos: List<Anexo>, cancelled: () -> Boolean,
             update: (String) -> Unit): Resultado {
             check(CloudCatalog.freeGemma(model))
             val base = CloudCatalog.base("gemini", p.url)
@@ -88,7 +90,9 @@ class RemoteProvider(private val settings: SettingsStore) {
                 for ((role, msg) in history) turns.put(JSONObject().put("role", if (role == "assistant") "model" else "user")
                     .put("parts", JSONArray().put(JSONObject().put("text",msg))))
                 val parts = JSONArray().put(JSONObject().put("text",prompt))
-                file?.let { parts.put(JSONObject().put("inlineData",JSONObject().put("mimeType",it.first).put("data",it.second))) }
+                anexos.forEach { a ->
+                    parts.put(JSONObject().put("inlineData",JSONObject().put("mimeType",a.mime).put("data",a.base64)))
+                }
                 turns.put(JSONObject().put("role","user").put("parts",parts))
                 conn.outputStream.use { it.write(JSONObject().put("contents",turns).toString().toByteArray()) }
                 check(conn.responseCode in 200..299) { "Gemini HTTP " + conn.responseCode }
@@ -124,7 +128,7 @@ class RemoteProvider(private val settings: SettingsStore) {
             prompt: String,
             contexto: List<String>,
             historico: List<Pair<String, String>>,
-            arquivo: Pair<String,String>? = null,
+            anexos: List<Anexo> = emptyList(),
             cancelado: () -> Boolean = { false },
             parcial: (String) -> Unit = {},
             output: String = "text",
@@ -155,17 +159,21 @@ class RemoteProvider(private val settings: SettingsStore) {
             historico.forEach { (role, content) ->
                 msgs.put(JSONObject().put("role", role).put("content", content))
             }
-            val content: Any = if (arquivo == null) prompt else {
-                val data = "data:" + arquivo.first + ";base64," + arquivo.second
-                val part = when (CloudCatalog.inputType(arquivo.first)) {
-                    "image" -> JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", data))
-                    "audio" -> JSONObject().put("type", "input_audio").put("input_audio", JSONObject()
-                        .put("data", arquivo.second).put("format", if (arquivo.first == "audio/mpeg") "mp3" else "wav"))
-                    "video" -> JSONObject().put("type", "video_url").put("video_url", JSONObject().put("url",data))
-                    "file" -> JSONObject().put("type", "file").put("file", JSONObject().put("filename", "documento.pdf").put("file_data", data))
-                    else -> error("Formato incompatível.")
+            val content: Any = if (anexos.isEmpty()) prompt else {
+                val arr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
+                anexos.forEach { a ->
+                    val data = "data:" + a.mime + ";base64," + a.base64
+                    val part = when (CloudCatalog.inputType(a.mime)) {
+                        "image" -> JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", data))
+                        "audio" -> JSONObject().put("type", "input_audio").put("input_audio", JSONObject()
+                            .put("data", a.base64).put("format", if (a.mime == "audio/mpeg") "mp3" else "wav"))
+                        "video" -> JSONObject().put("type", "video_url").put("video_url", JSONObject().put("url",data))
+                        "file" -> JSONObject().put("type", "file").put("file", JSONObject().put("filename", a.nome).put("file_data", data))
+                        else -> error("Formato incompatível.")
+                    }
+                    arr.put(part)
                 }
-                JSONArray().put(JSONObject().put("type", "text").put("text", prompt)).put(part)
+                arr
             }
             msgs.put(JSONObject().put("role", "user").put("content", content))
 
@@ -179,7 +187,7 @@ class RemoteProvider(private val settings: SettingsStore) {
 
             if (groq || compatGemini) body.remove("provider")
             if (output == "image") body.put("modalities",JSONArray().put("image").put("text"))
-            if (arquivo?.first == "application/pdf") body.put("plugins",
+            if (anexos.any { it.mime == "application/pdf" }) body.put("plugins",
                 JSONArray().put(JSONObject().put("id","file-parser").put("pdf",JSONObject().put("engine","native"))))
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
 
@@ -223,4 +231,5 @@ class RemoteProvider(private val settings: SettingsStore) {
         }
     }
 }
+
 

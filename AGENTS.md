@@ -49,3 +49,16 @@
   `openrouter`, `cloudflare`) e a modelos com franquia gratuita confirmada — nunca servidor
   arbitrário. O endpoint OpenAI-compatível do Gemini é
   `https://generativelanguage.googleapis.com/v1beta/openai` com `gemini-2.5-flash`.
+
+## Anexos (fotos e documentos) — v0.1.24
+- Anexos são `Anexo` (nome, mime, tamanho, base64, texto) e viajam em `Mensagem.anexos`.
+  Múltiplos arquivos por mensagem, com ou sem texto.
+- `ExtratorDocumento` extrai texto localmente só de formatos de texto (txt/md/csv/json/xml…).
+  Imagens, PDF, Word, Excel e vídeo ficam com `texto` vazio → exigem provedor multimodal autorizado
+  (Gemini/OpenRouter). O motor local é textual e **nunca** recebe esses anexos.
+- No `ChatFlow`, se há anexo não-extraível e a nuvem não está autorizada/disponível, o app responde
+  erro acessível e preserva o anexo na mensagem (não descarta silenciosamente).
+- Cuidado: o remoto (main) avançou com a v0.1.23 (Groq nativo, catálogos, `HttpFailure`,
+  `CloudCatalog.compatible`). Ao editar `ProviderRegistry`/`RemoteProvider`/`CloudCatalog`, a base
+  correta é a versão remota atual — não a local antiga. Sempre conferir `releases` antes de escolher
+  o próximo número de versão.

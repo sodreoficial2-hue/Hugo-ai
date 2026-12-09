@@ -39,7 +39,7 @@ adb root
 adb wait-for-device
 adb shell restorecon -RF /data/user/0/br.drael.hugo/files
 adb shell run-as "$pkg" ls -lZ files/modelos
-adb install --no-incremental -r Hugo-AI-v0.1.23.apk
+adb install --no-incremental -r Hugo-AI-v0.1.24.apk
 adb shell am force-stop "$pkg"
 # Marcadores do dispositivo descartável do CI.
 adb shell run-as "$pkg" rm -f files/autoteste_inferencia.txt files/autoteste_versao.txt
@@ -254,4 +254,5 @@ fi
 
 if adb logcat -b crash -d | grep -F "Process: $pkg,"; then exit 1; fi
 echo "PASS: atualização, primeira tela, navegação e envio de mensagem API 36"
+
 

@@ -12,12 +12,26 @@ import android.os.SystemClock
 import java.io.PrintWriter
 import java.io.StringWriter
 
+/**
+ * Arquivo anexado a uma mensagem. Para documentos de texto, [texto] guarda o
+ * conteúdo extraído localmente; imagens e documentos não-extraíveis ficam com
+ * [texto] vazio e são encaminhados a um provedor multimodal autorizado.
+ */
+data class Anexo(
+    val nome: String,
+    val mime: String,
+    val tamanho: Long,
+    val base64: String,
+    val texto: String = ""
+)
+
 data class Mensagem(
     val texto: String,
     val autor: String = "assistente", // "usuario" | "assistente"
     val erro: Boolean = false,
     val imagem: String? = null,
-    val origem: String = ""
+    val origem: String = "",
+    val anexos: List<Anexo> = emptyList()
 )
 
 /**
@@ -58,11 +72,11 @@ class ChatFlow(private val core: HugoCore) {
         if (gerando) core.engines.cancelar()
     }
 
-    fun enviar(texto: String, arquivo: Pair<String,String>? = null) = iniciar(texto, "", false, arquivo)
+    fun enviar(texto: String, anexos: List<Anexo> = emptyList()) = iniciar(texto, "", false, anexos)
 
-    private fun iniciar(texto: String, anterior: String, retomando: Boolean, arquivo: Pair<String,String>? = null) {
-        if (texto.isBlank() || _ocupado.value) return
-        if (!retomando) _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario")
+    private fun iniciar(texto: String, anterior: String, retomando: Boolean, anexos: List<Anexo> = emptyList()) {
+        if ((texto.isBlank() && anexos.isEmpty()) || _ocupado.value) return
+        if (!retomando) _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario", anexos = anexos)
         incompleta.value = ""
         perguntaPendente = texto
         _ocupado.value = true
@@ -83,12 +97,20 @@ class ChatFlow(private val core: HugoCore) {
                 val decisao = core.router.decidir(texto)
 
                 val modo = core.settings.modoProcessamento
+                // Extração local de texto de documentos; imagens/documentos não-extraíveis
+                // exigem um provedor multimodal autorizado (o motor local é textual).
+                val textoExtraido = anexos.mapNotNull { it.texto.takeIf { t -> t.isNotBlank() } }
+                val anexosNuvem = anexos.filter { it.texto.isBlank() }
+                val precisaMultimodal = anexosNuvem.isNotEmpty()
+                val promptLocal = if (textoExtraido.isEmpty()) texto else
+                    texto + "\n\n[Conteúdo dos documentos anexados]\n" + textoExtraido.joinToString("\n\n")
+                val promptNuvem = promptLocal
                 fun tentarNuvem(): Boolean {
                     if (interrompido || modo == "local" || !core.settings.permiteNuvem || retomando) return false
                     val historico = if (core.settings.compartilharHistorico) _mensagens.value.dropLast(1)
                         .filter { !it.erro }.takeLast(8).map { (if (it.autor == "usuario") "user" else "assistant") to it.texto.takeLast(3000) }
                         else emptyList()
-                    val r = core.providers.completar(texto, emptyList(), historico, arquivo, { interrompido }) { parcial.value = it }
+                    val r = core.providers.completar(promptNuvem, emptyList(), historico, anexosNuvem, { interrompido }) { parcial.value = it }
                     if (!interrompido) {
                         metrica.value = "Nuvem · ${r.provedor} · ${r.modelo}"
                         _mensagens.value = _mensagens.value + Mensagem(r.texto, imagem = r.image, origem = metrica.value)
@@ -98,7 +120,7 @@ class ChatFlow(private val core: HugoCore) {
                 // A nuvem é uma ALTERNATIVA, nunca um requisito. Só o modo "local"
                 // (ou a ausência de autorização) impede o envio para fora.
                 val nuvemBloqueada = modo == "local" || !core.settings.permiteNuvem
-                val exigeNuvem = arquivo != null || br.drael.hugo.core.engine.CloudCatalog.outputType(texto) != "text"
+                val exigeNuvem = precisaMultimodal || br.drael.hugo.core.engine.CloudCatalog.outputType(texto) != "text"
                 val prefereNuvem = modo in setOf("manual", "remoto")
                 val tentouNuvem = !retomando && !nuvemBloqueada &&
                     (exigeNuvem || prefereNuvem || (modo == "automatico" && texto.length > 700))
@@ -112,12 +134,25 @@ class ChatFlow(private val core: HugoCore) {
                     }
                     if (interrompido) return@launch
                 }
+                if (precisaMultimodal) {
+                    // O motor local é textual: não pode analisar imagem/documento não-extraível.
+                    responder(
+                        "Não consegui analisar este anexo neste aparelho.\n\n" +
+                            "Imagens e documentos não-extraíveis precisam de um provedor externo " +
+                            "multimodal (por exemplo, Google Gemini).\n" +
+                            (if (motivoNuvem.isNotBlank()) "Motivo: $motivoNuvem\n\n" else "\n") +
+                            "O arquivo foi preservado na mensagem; você pode tentar novamente após " +
+                            "configurar a nuvem em Configurações > Modelos e IA.",
+                        erro = true
+                    )
+                    return@launch
+                }
 
                 // 1) Motor local (llama.cpp) — prioridade quando pronto.
                 br.drael.hugo.core.diag.Diagnostico.etapaAtual = "carregando modelo local"
                 br.drael.hugo.core.diag.Diagnostico.estadoMotor = "carregando"
                 val (motor, resposta) = synchronized(core.models) {
-                    val rota = ModeloRouter.escolher(texto, core.settings.modoResposta)
+                    val rota = ModeloRouter.escolher(promptLocal, core.settings.modoResposta)
                     if (interrompido) return@launch
                     val m = core.models.motorProntoParaChat(rota.modelo)
                     if (m == null && retomando) {
@@ -154,8 +189,8 @@ class ChatFlow(private val core: HugoCore) {
                             while (!interrompido && tokens < rota.total && etapas < 4) {
                                 val prefixo = buffer.toString()
                                 val retomar = prefixo.isNotBlank()
-                                val pedido = if (!retomar) texto else
-                                    "Pedido: ${texto.take(700)}\nTrecho já entregue: ${prefixo.takeLast(700)}\n" +
+                                val pedido = if (!retomar) promptLocal else
+                                    "Pedido: ${promptLocal.take(700)}\nTrecho já entregue: ${prefixo.takeLast(700)}\n" +
                                     "Continue exatamente de onde parou. Escreva apenas conteúdo novo até concluir."
                                 val memoria = if (retomar) emptyList() else historico + contexto
                                 val limite = minOf(rota.total - tokens, if (etapas == 0) rota.limite else rota.limite * 2)

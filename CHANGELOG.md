@@ -1,10 +1,25 @@
 # Changelog
 
+## [0.1.24] — envio e processamento de fotos e documentos (2026-12-09)
+### Corrigido
+- **Anexos agora são efetivamente processados.** Antes, ao anexar uma foto/documento, apenas o texto
+  era enviado ao modelo; o arquivo era descartado. Agora o anexo percorre todo o fluxo.
+- **Múltiplos arquivos por mensagem**, com ou sem texto complementar.
+- **Extração local de texto de documentos** (txt/md/csv/json/xml e afins) via `ExtratorDocumento`,
+  funcionando offline com os modelos locais.
+- **Roteamento multimodal**: imagens, PDF, Word, Excel e vídeo são encaminhados a um provedor externo
+  autorizado com capacidade multimodal (ex.: Google Gemini); nunca a um modelo puramente textual.
+- **Persistência dos anexos no histórico**: a mensagem do usuário guarda os anexos (`Mensagem.anexos`)
+  e eles aparecem nas bolhas da conversa.
+- **Não descarta o anexo silenciosamente**: se o motor local não pode processá-lo e não há nuvem
+  autorizada, uma mensagem de erro acessível explica o motivo e preserva o arquivo para nova tentativa.
+- **Interface acessível**: seletor de múltiplos arquivos, exibição de nome/tipo/tamanho, botão de
+  remoção por arquivo e estados de leitura/erro com alto contraste e TalkBack.
+
 ## 0.1.23
 - Groq reconhece o endereço oficial já cadastrado. A chave consulta `/models` com Bearer. A geração exige confirmação do plano Free da organização, válida por 15 minutos para a mesma chave.
 - Presets de Mistral, Cerebras, NVIDIA e Hugging Face consultam catálogos sem iniciar inferência de custo desconhecido.
 - Diagnóstico copiável com HTTP, sem chave ou corpo da resposta.
-
 
 ## [0.1.22] — roteamento híbrido local x nuvem (2026-12-08)
 ### Corrigido
@@ -197,3 +212,4 @@ Primeiro APK de teste publicado com assinatura permanente e checksum na Release 
 - Publicado integralmente em sodreoficial2-hue/Hugo-ai (privado), main.
 - CI configurado (Android + servidor).
 - APK pendente de escopo Actions no token do dono.
+

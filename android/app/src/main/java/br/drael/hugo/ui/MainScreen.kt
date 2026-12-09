@@ -238,34 +238,50 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
     val ocupado by core.chat.ocupado.collectAsState(initial = false)
     var texto by remember { mutableStateOf("") }
     var escutando by remember { mutableStateOf(false) }
-    var attachment by remember { mutableStateOf<Pair<String,String>?>(null) }
+    var attachment by remember { mutableStateOf<List<br.drael.hugo.core.Anexo>>(emptyList()) }
     var attachmentState by remember { mutableStateOf("") }
     var reading by remember { mutableStateOf(false) }
     val attachScope = rememberCoroutineScope()
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) attachScope.launch {
-            attachment = null
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) attachScope.launch {
             reading = true
             try {
-                attachment = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    val mime = activity.contentResolver.getType(uri).orEmpty()
-                    require(mime in setOf("image/jpeg", "image/png", "image/webp", "audio/wav", "audio/x-wav", "audio/mpeg", "video/mp4", "application/pdf")) { "Formato de anexo incompatível." }
-                    val out = java.io.ByteArrayOutputStream()
-                    activity.contentResolver.openInputStream(uri)!!.use { input ->
-                        val buf = ByteArray(8192)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            require(out.size() + n <= 4 * 1024 * 1024) { "Selecione um arquivo de até 4 MB." }
-                            out.write(buf, 0, n)
-                        }
+                val lidos = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        runCatching {
+                            val mime = activity.contentResolver.getType(uri).orEmpty()
+                            val nome = activity.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                                val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                if (i >= 0) c.getString(i) else uri.lastPathSegment.orEmpty()
+                            } ?: uri.lastPathSegment.orEmpty()
+                            val out = java.io.ByteArrayOutputStream()
+                            activity.contentResolver.openInputStream(uri)!!.use { input ->
+                                val buf = ByteArray(8192)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    require(out.size() + n <= 8 * 1024 * 1024) { "Selecione um arquivo de até 8 MB." }
+                                    out.write(buf, 0, n)
+                                }
+                            }
+                            val bytes = out.toByteArray()
+                            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                            br.drael.hugo.core.Anexo(
+                                nome = nome,
+                                mime = mime,
+                                tamanho = bytes.size.toLong(),
+                                base64 = base64,
+                                texto = br.drael.hugo.core.ExtratorDocumento.extrair(nome, mime, base64)
+                            )
+                        }.getOrNull()
                     }
-                    mime to android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
                 }
-                attachmentState = "Arquivo selecionado para envio à nuvem."
-            } catch (e: Exception) { attachmentState = "Falha ao ler arquivo. Limite de 4 MB." }
+                attachment = attachment + lidos
+                attachmentState = if (lidos.isNotEmpty()) "${lidos.size} arquivo(s) anexado(s)."
+                    else "Não foi possível ler o(s) arquivo(s) selecionado(s)."
+            } catch (e: Exception) { attachmentState = "Falha ao ler arquivo (limite de 8 MB por arquivo)." }
             finally { reading = false }
         }
     }
@@ -359,7 +375,18 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                     maxLines = 6
                 )
                 if (attachmentState.isNotBlank()) Text(attachmentState)
-                if (attachment != null) OutlinedButton(onClick = { attachment = null; attachmentState = "" }) { Text("Remover anexo") }
+                attachment.forEach { a ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "📎 ${a.nome} · " +
+                                (if (a.tamanho > 1048576) "%.1f MB".format(a.tamanho / 1048576.0)
+                                else "${a.tamanho / 1024} KB") +
+                                " · ${a.mime}",
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = { attachment = attachment - a }) { Text("remover") }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -367,7 +394,15 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                 ) {
                     OutlinedButton(
                         onClick = {
-                            pick.launch(arrayOf("image/jpeg", "image/png", "image/webp", "audio/wav", "audio/x-wav", "audio/mpeg", "video/mp4", "application/pdf"))
+                            pick.launch(
+                                arrayOf(
+                                    "image/*", "audio/*", "video/*", "application/pdf",
+                                    "text/plain", "application/msword",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    "application/vnd.ms-excel",
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                )
+                            )
                         },
                         modifier = Modifier.semantics {
                             contentDescription = "Anexar imagem, documento, áudio ou vídeo"
@@ -392,9 +427,11 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
                         onClick = {
                             if (ocupado) { core.chat.parar(); return@Button }
                             val t = texto.trim()
-                            if (t.isNotEmpty() && !reading) { core.chat.enviar(t, attachment); texto = ""; attachment = null; attachmentState = "" }
+                            if ((t.isNotEmpty() || attachment.isNotEmpty()) && !reading) {
+                                core.chat.enviar(t, attachment); texto = ""; attachment = emptyList(); attachmentState = ""
+                            }
                         },
-                        enabled = ocupado || texto.isNotBlank(),
+                        enabled = ocupado || texto.isNotBlank() || attachment.isNotEmpty(),
                         modifier = Modifier.semantics { contentDescription = if (ocupado) "Interromper" else "Enviar mensagem" }
                     ) { Text(if (ocupado) "Interromper" else "enviar") }
                 }
@@ -415,6 +452,13 @@ private fun Bolha(m: Mensagem) {
         Surface(color = bg, shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(12.dp).fillMaxWidth(0.85f)) {
                 Text(m.texto, style = MaterialTheme.typography.bodyLarge, color = fg)
+                m.anexos.forEach { a ->
+                    Text(
+                        "📎 ${a.nome}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = fg
+                    )
+                }
                 if (m.erro) {
                     Text(
                         "falha",

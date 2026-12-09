@@ -1,5 +1,6 @@
 package br.drael.hugo.core.engine
 
+import br.drael.hugo.core.Anexo
 import br.drael.hugo.core.settings.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -109,7 +110,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
         prompt: String,
         contexto: List<String>,
         historico: List<Pair<String, String>>,
-        arquivo: Pair<String,String>? = null,
+        anexos: List<Anexo> = emptyList(),
         cancelado: () -> Boolean = { false },
         parcial: (String) -> Unit = {}
     ): Resultado {
@@ -127,7 +128,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 check(!cancelado()) { "Interrompido" }
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
                 check(p.id in CloudCatalog.compatible || p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
-                val tipo = CloudCatalog.inputType(arquivo?.first)
+                val tipo = CloudCatalog.inputType(anexos.firstOrNull()?.mime)
                 val catalog = CloudCatalog.list(p, verifyAccount = true)
                 if (p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
                 if (catalog.none { it.free } && !verified(p)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
@@ -145,9 +146,9 @@ class ProviderRegistry(private val settings: SettingsStore) {
                     ?: error("Nenhum modelo gratuito compatível")
                 check(!cancelado()) { "Interrompido" }
                 val r = when (p.id) {
-                    "gemini" -> RemoteProvider.gemini(p, modelo.id, prompt, historico, arquivo, cancelado, parcial)
-                    "cloudflare" -> RemoteProvider.workers(p, modelo.id, prompt, historico, arquivo)
-                    else -> RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, arquivo, cancelado, parcial, output, groqVerified = verified(p))
+                    "gemini" -> RemoteProvider.gemini(p, modelo.id, prompt, historico, anexos, cancelado, parcial)
+                    "cloudflare" -> RemoteProvider.workers(p, modelo.id, prompt, historico, anexos)
+                    else -> RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, anexos, cancelado, parcial, output, groqVerified = verified(p))
                 }
                 return Resultado(r.texto, r.modelo, p.nome, r.image)
             } catch (e: Exception) {
@@ -173,4 +174,5 @@ class ProviderRegistry(private val settings: SettingsStore) {
         return arr.toString()
     }
 }
+
 
