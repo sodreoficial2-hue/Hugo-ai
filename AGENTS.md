@@ -62,3 +62,15 @@
   `CloudCatalog.compatible`). Ao editar `ProviderRegistry`/`RemoteProvider`/`CloudCatalog`, a base
   correta é a versão remota atual — não a local antiga. Sempre conferir `releases` antes de escolher
   o próximo número de versão.
+
+## Conflitos recorrentes de merge (v0.1.23 → 0.1.24)
+- **Causa:** `git_commit` não faz pull; o workspace parte de um snapshot que pode estar atrás do
+  remoto. Ao editar sobre essa base desatualizada, o Pull posterior gera conflitos nos arquivos
+  tocados. Foi o caso dos 7 arquivos da v0.1.24.
+- **Regularização:** antes de editar, comparar o HEAD local com o remoto
+  (`https://api.github.com/repos/sodreoficial2-hue/Hugo-ai/commits/main`). Se divergir, baixar as
+  versões remotas dos arquivos afetados e mesclar preservando os dois lados. Nunca sobrescrever o
+  trabalho remoto.
+- O workspace contém muitas cópias de backup (`_backup_local_android/`, `_cmp/`, `_main_latest/`,
+  `_remote_main/`, `_repo_backup_before_restore/`, tarballs). **Nunca** incluí-las no commit —
+  passar apenas os arquivos reais em `git_commit.paths`.
