@@ -182,7 +182,7 @@ PY
     echo "Toque no módulo Programação em $x $y"
     adb shell input tap "$x" "$y"
   elif python3 - <<'PY' > tap.txt
-import re, xml.2 ElementTree as ET
+import re, xml.etree.ElementTree as ET
 nodes = list(ET.parse("window.xml").iter("node"))
 n = next(n for n in nodes if n.get("content-desc") == "Abrir menu de módulos")
 l,t,r,b = map(int,re.findall(r"\d+",n.get("bounds")))
