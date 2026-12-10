@@ -74,3 +74,13 @@
 - O workspace contém muitas cópias de backup (`_backup_local_android/`, `_cmp/`, `_main_latest/`,
   `_remote_main/`, `_repo_backup_before_restore/`, tarballs). **Nunca** incluí-las no commit —
   passar apenas os arquivos reais em `git_commit.paths`.
+
+## Falha do publish v0.1.26 (caminho do smoke + digitação Python)
+- No job `publish`, o checkout usa `path: source`, então o script de fumaça é
+  `source/.github/scripts/startup-smoke.sh` (não `.github/scripts/...`). Caminho errado → exit 127
+  "No such file".
+- Ao sobrescrever `startup-smoke.sh` com `write_file`, um erro de digitação `xml.2 ElementTree`
+  (em vez de `xml.etree.ElementTree`) quebrou o smoke com exit 1. Sempre conferir que os blocos
+  `python3 -` do script têm sintaxe válida.
+- O `script:` do `android-emulator-runner` roda na raiz do workspace, onde estão os APKs assinados
+  (`Hugo-AI-vX.Y.Z.apk`, `anexos-test.apk`) e `anterior/*.apk`.
