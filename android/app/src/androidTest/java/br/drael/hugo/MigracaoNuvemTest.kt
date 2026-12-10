@@ -15,10 +15,8 @@ class MigracaoNuvemTest {
         val settings = app().core.settings
         settings.modoProcessamento = "remoto"
         settings.provedoresJson = """[{"id":"groq","nome":"Groq","url":"https://api.groq.com/openai/v1","modelo":"","ativo":true,"prioridade":0,"chave":"fixture-sem-credencial"}]"""
-        val ctx = app()
-        val mk = androidx.security.crypto.MasterKey.Builder(ctx).setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
-        val old = androidx.security.crypto.EncryptedSharedPreferences.create(ctx,"hugo_settings",mk,androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
-        assertTrue(old.edit().putString("modo","remoto").putBoolean("nuvem_pedido",false).commit())
+        // Aguarda também as escritas apply() do APK legado no mesmo arquivo de preferências.
+        assertTrue(app().getSharedPreferences("hugo_settings",0).edit().commit())
         assertEquals("remoto",settings.modoProcessamento)
         assertFalse(settings.permiteNuvem)
     }
