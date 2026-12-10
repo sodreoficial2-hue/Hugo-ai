@@ -87,8 +87,8 @@ grep -F 'Status: ok' launch.log
 # Autoteste da ponte JNI: prova que os simbolos nativos foram resolvidos DE VERDADE.
 # Sem isto, um UnsatisfiedLinkError so apareceria quando o usuario enviasse uma mensagem.
 for attempt in {1..90}; do
-  adb logcat -d -s HUGO_SELFTEST > jni.log
-  grep -Fq "jni=OK" jni.log && break
+  adb logcat -d > jni.log
+  grep -F "HUGO_SELFTEST" jni.log | grep -Fq "jni=OK" && break
   sleep 1
 done
 if adb logcat -d | grep -F "HUGO_SELFTEST" | grep -F "jni=OK"; then
