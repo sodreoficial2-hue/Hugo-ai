@@ -57,7 +57,7 @@ class SettingsStore(private val ctx: Context) {
     val consentimento: kotlinx.coroutines.flow.StateFlow<String> get() = estado
     val permiteNuvem: Boolean get() = estado.value in setOf("automatico","remoto")
     private fun gravarEstado(v: String) {
-        prefs.edit().putString("processamento_v27",v).apply()
+        check(prefs.edit().putString("processamento_v27",v).commit())
         estado.value = v
         fluxoModo.value = v.removePrefix("pendente_")
     }
