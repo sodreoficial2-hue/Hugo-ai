@@ -153,7 +153,9 @@ internal object CloudCatalog {
                 if (p.id == "gemini") conn.setRequestProperty("x-goog-api-key", p.chave)
                 else conn.setRequestProperty("Authorization", "Bearer " + p.chave)
             }
-            if (conn.responseCode !in 200..299) throw HttpFailure(conn.responseCode)
+            val status = conn.responseCode
+            if (verifyAccount) br.drael.hugo.core.diag.EnvioDiagnostico.codigo(status)
+            if (status !in 200..299) throw HttpFailure(status)
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val rows = json.getJSONArray(when(p.id) { "gemini" -> "models"; "cloudflare" -> "result"; else -> "data" })
             val freeWorkers = p.id == "cloudflare" && verifyAccount && workersFree(root,p.chave)

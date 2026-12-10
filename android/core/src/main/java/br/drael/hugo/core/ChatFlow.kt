@@ -1,5 +1,6 @@
 package br.drael.hugo.core
 
+import br.drael.hugo.core.diag.EnvioDiagnostico
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,6 +89,7 @@ class ChatFlow(private val core: HugoCore) {
         if (!retomando) _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario", anexos = anexos)
         incompleta.value = ""
         perguntaPendente = texto
+        EnvioDiagnostico.iniciar(anexos)
         _ocupado.value = true
         interrompido = false
         metrica.value = ""
@@ -122,6 +124,7 @@ class ChatFlow(private val core: HugoCore) {
                     metrica.value = "Consultando provedores externos compatíveis"
                     val r = core.providers.completar(promptNuvem, emptyList(), historico, anexosNuvem, { interrompido }) { parcial.value = it }
                     if (!interrompido) {
+                        EnvioDiagnostico.concluido("nuvem", r.modelo)
                         metrica.value = "Nuvem · ${r.provedor} · ${r.modelo}"
                         _mensagens.value = _mensagens.value + Mensagem(r.texto, imagem = r.image, origem = metrica.value)
                     } else if (parcial.value.isNotBlank()) responder(parcial.value)
@@ -146,6 +149,7 @@ class ChatFlow(private val core: HugoCore) {
                     if (interrompido) return@launch
                 }
                 if (!rotaPedido.local) {
+                    if (nuvemBloqueada) EnvioDiagnostico.bloqueio(if (modo == "local") "Tarefa incompatível com o modo local" else "Consentimento pendente")
                     // O motor local é textual: não pode analisar imagem/documento não-extraível.
                     responder(
                         (if (modo == "local") "O motor local não pode executar esta tarefa multimodal."
@@ -266,6 +270,7 @@ class ChatFlow(private val core: HugoCore) {
                     return@launch
                 }
                 if (motor != null) {
+                    EnvioDiagnostico.concluido("local",motor.id)
                     br.drael.hugo.core.diag.Diagnostico.modeloSelecionado = "${motor.nome} (${motor.id})"
                     br.drael.hugo.core.diag.Diagnostico.estadoMotor = "local pronto"
                     br.drael.hugo.core.diag.Diagnostico.etapaAtual = "gerando resposta local"

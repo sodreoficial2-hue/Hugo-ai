@@ -56,7 +56,9 @@ class RemoteProvider(private val settings: SettingsStore) {
                     conn.setRequestProperty("Content-Type","application/json")
                     conn.outputStream.use { it.write(JSONObject().put("messages",turns).toString().toByteArray()) }
                 }
-                check(conn.responseCode in 200..299) { "Workers AI HTTP " + conn.responseCode }
+                val status = conn.responseCode
+                br.drael.hugo.core.diag.EnvioDiagnostico.codigo(status)
+                if (status !in 200..299) throw CloudCatalog.HttpFailure(status)
                 val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                 check(data.optBoolean("success"))
                 if (model == "@cf/black-forest-labs/flux-1-schnell") {
@@ -95,7 +97,9 @@ class RemoteProvider(private val settings: SettingsStore) {
                 }
                 turns.put(JSONObject().put("role","user").put("parts",parts))
                 conn.outputStream.use { it.write(JSONObject().put("contents",turns).toString().toByteArray()) }
-                check(conn.responseCode in 200..299) { "Gemini HTTP " + conn.responseCode }
+                val status = conn.responseCode
+                br.drael.hugo.core.diag.EnvioDiagnostico.codigo(status)
+                if (status !in 200..299) throw CloudCatalog.HttpFailure(status)
                 var last = 0L
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                     while (!cancelled()) {
@@ -192,6 +196,7 @@ class RemoteProvider(private val settings: SettingsStore) {
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
 
             val code = conn.responseCode
+            br.drael.hugo.core.diag.EnvioDiagnostico.codigo(code)
             if (code !in 200..299) {
                 throw CloudCatalog.HttpFailure(code)
             }

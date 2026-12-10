@@ -7,11 +7,43 @@ diagnostics() {
   adb logcat -d -s ActivityManager:E AndroidRuntime:E | tail -60
 }
 trap diagnostics ERR
+ui() {
+  adb shell uiautomator dump /sdcard/window.xml >/dev/null
+  adb exec-out cat /sdcard/window.xml > window.xml
+}
+wait_ui() {
+  for attempt in {1..12}; do
+    if ui && grep -Fq "$1" window.xml; then return 0; fi
+    sleep 1
+  done
+  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+  cat window.xml
+  return 1
+}
+tap_control() {
+  ui
+  read -r x y < <(python3 - "$1" <<'PY'
+import sys,re,xml.etree.ElementTree as ET
+key=sys.argv[1]
+n=next(n for n in ET.parse('window.xml').iter('node') if key in (n.get('class'),n.get('content-desc'),n.get('text')))
+l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+print((l+r)//2,(t+b)//2)
+PY
+)
+  adb shell input tap "$x" "$y"
+}
+
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put global hide_error_dialogs 1
 adb shell getprop ro.product.cpu.abilist
 adb install -r anterior/*.apk
+adb install -r anexos-test.apk
+instrumentar() {
+  adb shell am instrument -w -e fase "$1" -e class "br.drael.hugo.MigracaoNuvemTest#$2" br.drael.hugo.test/androidx.test.runner.AndroidJUnitRunner | tee consentimento.txt
+  grep -Eq '^OK [(]1 test[)]' consentimento.txt
+}
+instrumentar legado prepararLegado
 adb logcat -c
 adb shell am start -W -n "$component" || true
 sleep 4
@@ -39,7 +71,13 @@ adb root
 adb wait-for-device
 adb shell restorecon -RF /data/user/0/br.drael.hugo/files
 adb shell run-as "$pkg" ls -lZ files/modelos
-adb install --no-incremental -r Hugo-AI-v0.1.26.apk
+adb install --no-incremental -r Hugo-AI-v0.1.27.apk
+adb shell am force-stop "$pkg"
+adb shell am start -W -n "$component"
+wait_ui 'Autorizar envio à nuvem'
+tap_control 'Autorizar envio à nuvem'
+wait_ui 'Processamento: Somente nuvem'
+instrumentar atualizado confirmarAtualizacao
 adb shell am force-stop "$pkg"
 # Marcadores do dispositivo descartável do CI.
 adb shell run-as "$pkg" rm -f files/autoteste_inferencia.txt files/autoteste_versao.txt
@@ -66,19 +104,6 @@ else
   adb logcat -d | grep -F "HUGO_SELFTEST" || true
   exit 1
 fi
-ui() {
-  adb shell uiautomator dump /sdcard/window.xml >/dev/null
-  adb exec-out cat /sdcard/window.xml > window.xml
-}
-wait_ui() {
-  for attempt in {1..12}; do
-    if ui && grep -Fq "$1" window.xml; then return 0; fi
-    sleep 1
-  done
-  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
-  cat window.xml
-  return 1
-}
 for attempt in {1..420}; do
   if ! adb shell pidof "$pkg" >/dev/null; then
     adb logcat -b crash -d | tail -75
@@ -92,18 +117,6 @@ done
 adb logcat -d -s HugoInfer:I HugoMotor:I | tail -35
 cat infer.txt
 test "$(grep -c '^OK:' infer.txt)" = 2
-tap_control() {
-  ui
-  read -r x y < <(python3 - "$1" <<'PY'
-import sys,re,xml.etree.ElementTree as ET
-key=sys.argv[1]
-n=next(n for n in ET.parse('window.xml').iter('node') if key in (n.get('class'),n.get('content-desc'),n.get('text')))
-l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
-print((l+r)//2,(t+b)//2)
-PY
-)
-  adb shell input tap "$x" "$y"
-}
 adb shell svc wifi disable
 adb shell svc data disable
 tap_control android.widget.EditText

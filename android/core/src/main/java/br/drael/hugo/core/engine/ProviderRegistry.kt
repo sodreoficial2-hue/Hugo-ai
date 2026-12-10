@@ -1,5 +1,6 @@
 package br.drael.hugo.core.engine
 
+import br.drael.hugo.core.diag.EnvioDiagnostico
 import br.drael.hugo.core.Anexo
 import br.drael.hugo.core.settings.SettingsStore
 import org.json.JSONArray
@@ -115,12 +116,17 @@ class ProviderRegistry(private val settings: SettingsStore) {
         parcial: (String) -> Unit = {}
     ): Resultado {
         val provedores = configurados().filter { settings.modoProcessamento != "manual" || it.id == settings.manual }
-        if (provedores.isEmpty()) throw Exception("nenhum provedor remoto configurado e ativo")
+        if (provedores.isEmpty()) {
+            EnvioDiagnostico.bloqueio("Nenhum provedor ativo")
+            error("Nenhum provedor remoto configurado e ativo")
+        }
         val erros = mutableListOf<String>()
         val output = CloudCatalog.outputType(prompt)
         for (entry in provedores.take(8)) {
             val p = normalize(entry)
+            EnvioDiagnostico.tentativa(p.id)
             if ((cooldown[p.id] ?: 0L) > android.os.SystemClock.elapsedRealtime()) {
+                EnvioDiagnostico.bloqueio("Limite do provedor; aguarde")
                 erros += p.nome + ": aguarde o limite de requisições"
                 continue
             }
@@ -129,7 +135,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
                 check(p.id in CloudCatalog.compatible || p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
                 val tipos = if (anexos.isEmpty()) setOf("text") else anexos.map { CloudCatalog.inputType(it.mime) }.toSet()
-                if (p.id == "cloudflare" && anexos.size > 1) continue
+                if (p.id == "cloudflare" && anexos.size > 1) error("Modelo incompatível com múltiplos anexos")
                 val catalog = CloudCatalog.list(p, verifyAccount = true)
                 if (p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
                 if (catalog.none { it.free } && !verified(p)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
@@ -147,6 +153,8 @@ class ProviderRegistry(private val settings: SettingsStore) {
                     ?: modelos.firstOrNull { anexos.isNotEmpty() && settings.modoProcessamento != "manual" }
                     ?: error("Nenhum modelo gratuito compatível")
                 check(!cancelado()) { "Interrompido" }
+                check(settings.permiteNuvem) { "Envio à nuvem desativado" }
+                EnvioDiagnostico.escolhido(modelo.id)
                 val r = when (p.id) {
                     "gemini" -> RemoteProvider.gemini(p, modelo.id, prompt, historico, anexos, cancelado, parcial)
                     "cloudflare" -> RemoteProvider.workers(p, modelo.id, prompt, historico, anexos)
@@ -154,8 +162,13 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 }
                 return Resultado(r.texto, r.modelo, p.nome, r.image)
             } catch (e: Exception) {
+                val seguro = when (e) {
+                    is CloudCatalog.HttpFailure, is java.io.IOException -> diagnostic(e)
+                    else -> e.message?.takeIf { it in setOf("Interrompido","Envio à nuvem desativado","Modelo incompatível com múltiplos anexos","Custo da conta desconhecido. Inferência bloqueada.","Modelo indisponível neste catálogo.","Conexão disponível. Custo zero não confirmado para esta conta.","Nenhum modelo gratuito compatível") } ?: "Falha no protocolo do provedor"
+                }
+                EnvioDiagnostico.bloqueio(seguro)
                 if (e.message?.contains("429") == true) cooldown[p.id] = android.os.SystemClock.elapsedRealtime() + 60000L
-                erros += p.nome + ": " + (if (e is CloudCatalog.HttpFailure) diagnostic(e) else e.message)
+                erros += seguro
             }
         }
         throw Exception("todos os provedores falharam — " + erros.joinToString(" | "))

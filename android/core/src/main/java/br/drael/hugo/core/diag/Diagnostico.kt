@@ -208,6 +208,7 @@ object Diagnostico {
      */
     fun texto(ctx: Context): String = buildString {
         appendLine("=== Diagnóstico Hugo AI ===")
+        appendLine(EnvioDiagnostico.relatorio(br.drael.hugo.core.settings.SettingsStore(ctx)))
         appendLine("Data/hora: ${agora()}")
         appendLine("Versão do app: ${versao(ctx)}")
         appendLine("Aparelho: ${Build.MANUFACTURER} ${Build.MODEL}")

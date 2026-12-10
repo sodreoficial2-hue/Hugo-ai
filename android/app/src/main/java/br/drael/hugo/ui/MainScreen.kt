@@ -166,7 +166,18 @@ fun MainScreen(core: HugoCore, activity: Activity) {
         JanelaDiagnostico(ctxApp) { mostrarDiag = false }
     }
 
+    val estadoEnvio by settings.consentimento.collectAsState()
     HugoTheme(settings) {
+        if (estadoEnvio.startsWith("pendente_")) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { settings.modoProcessamento = "local" },
+                title = { Text("Autorizar envio à nuvem?") },
+                text = { Text("O modo " + settings.rotuloProcessamento(settings.modoProcessamento) +
+                    " permite enviar suas mensagens e anexos aos provedores ativos. O histórico segue sua configuração de privacidade. Para revogar, escolha Somente local.") },
+                confirmButton = { Button(onClick = { settings.autorizarModo() }) { Text("Autorizar envio à nuvem") } },
+                dismissButton = { OutlinedButton(onClick = { settings.modoProcessamento = "local" }) { Text("Usar somente local") } }
+            )
+        }
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {

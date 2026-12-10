@@ -43,9 +43,28 @@ class SettingsStore(private val ctx: Context) {
     private fun saveSecret(k: String, v: String) {
         checkNotNull(secretPrefs) { "Armazenamento seguro indisponível." }.edit().putString(k, v).apply()
     }
-    var permiteNuvem: Boolean
-        get() = prefs.getBoolean("nuvem_pedido", false)
-        set(v) { prefs.edit().putBoolean("nuvem_pedido",v).apply() }
+    // Um único valor persistido representa seleção e consentimento.
+    // A seleção legada sem consentimento precisa de confirmação na tela inicial.
+    private val estado by lazy {
+        val anterior = prefs.getString("modo","automatico").orEmpty()
+        val selecionado = when (anterior) { "local" -> "local"; "remoto","manual" -> "remoto"; else -> "automatico" }
+        val legado = if (selecionado == "local" || prefs.getBoolean("nuvem_pedido",false)) selecionado else "pendente_" + selecionado
+        val valor = prefs.getString("processamento_v27",null) ?: legado.also {
+            prefs.edit().putString("processamento_v27",it).apply()
+        }
+        kotlinx.coroutines.flow.MutableStateFlow(valor)
+    }
+    val consentimento: kotlinx.coroutines.flow.StateFlow<String> get() = estado
+    val permiteNuvem: Boolean get() = estado.value in setOf("automatico","remoto")
+    private fun gravarEstado(v: String) {
+        prefs.edit().putString("processamento_v27",v).apply()
+        estado.value = v
+        fluxoModo.value = v.removePrefix("pendente_")
+    }
+    fun autorizarModo() {
+        val valor = estado.value
+        if (valor.startsWith("pendente_")) gravarEstado(valor.removePrefix("pendente_"))
+    }
     var compartilharHistorico: Boolean
         get() = prefs.getBoolean("nuvem_historico", false)
         set(v) { prefs.edit().putBoolean("nuvem_historico",v).apply() }
@@ -82,8 +101,11 @@ class SettingsStore(private val ctx: Context) {
     }
 
     var modoProcessamento: String
-        get() = prefs.getString("modo", "automatico").orEmpty()
-        set(v) { prefs.edit().putString("modo", v).apply(); fluxoModo.value = v }
+        get() = estado.value.removePrefix("pendente_")
+        set(v) {
+            require(v in setOf("local","remoto","automatico"))
+            gravarEstado(if (v == "local" || permiteNuvem) v else "pendente_" + v)
+        }
 
     /** Rede de provedores (JSON). Cada item: id, nome, url, modelo, chave, ativo, prioridade. */
     var provedoresJson: String
