@@ -71,7 +71,7 @@ adb root
 adb wait-for-device
 adb shell restorecon -RF /data/user/0/br.drael.hugo/files
 adb shell run-as "$pkg" ls -lZ files/modelos
-adb install --no-incremental -r Hugo-AI-v0.1.31.apk
+adb install --no-incremental -r Hugo-AI-v0.1.32.apk
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$component"
 wait_ui 'Autorizar envio à nuvem'

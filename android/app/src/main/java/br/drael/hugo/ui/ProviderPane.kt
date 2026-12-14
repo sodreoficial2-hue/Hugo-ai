@@ -107,7 +107,7 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             }) { Text("Testar conexão e atualizar modelos") }
             Text(status)
             OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(
-                "Hugo AI 0.1.31 · " + (preset?.nome ?: "Provedor cadastrado") + " · " + status
+                "Hugo AI 0.1.32 · " + (preset?.nome ?: "Provedor cadastrado") + " · " + status
             )) }) { Text("Copiar diagnóstico de conexão") }
             if (registry.normalize(entry()).id == "groq") {
                 Text("O Groq lista modelos sem informar o plano de cobrança. Confira a organização desta chave no painel Groq antes de liberar a geração.")
