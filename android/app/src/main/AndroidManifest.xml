@@ -12,6 +12,14 @@
         android:allowBackup="false"
         android:supportsRtl="true">
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.arquivos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/arquivos_gerados" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true">

@@ -1,5 +1,5 @@
-val hugoVersionCode = 27
-val hugoVersionName = "0.1.27"
+val hugoVersionCode = 28
+val hugoVersionName = "0.1.28"
 
 plugins {
     id("com.android.application")

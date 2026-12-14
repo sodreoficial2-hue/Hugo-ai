@@ -483,6 +483,7 @@ private fun Bolha(m: Mensagem) {
                         color = fg
                     )
                 }
+                m.arquivo?.let { AcoesArquivo(it) }
                 if (m.erro) {
                     Text(
                         "falha",

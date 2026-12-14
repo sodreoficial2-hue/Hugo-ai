@@ -32,7 +32,8 @@ data class Mensagem(
     val erro: Boolean = false,
     val imagem: String? = null,
     val origem: String = "",
-    val anexos: List<Anexo> = emptyList()
+    val anexos: List<Anexo> = emptyList(),
+    val arquivo: ArquivoGerado? = null
 )
 
 /**
@@ -85,12 +86,12 @@ class ChatFlow(private val core: HugoCore) {
     fun enviar(texto: String, anexos: List<Anexo> = emptyList()) = iniciar(texto, "", false, anexos)
 
     private fun iniciar(texto: String, anterior: String, retomando: Boolean, anexos: List<Anexo> = emptyList()) {
-        if ((texto.isBlank() && anexos.isEmpty()) || _ocupado.value) return
+        if (texto.isBlank() && anexos.isEmpty()) return
+        if (!_ocupado.compareAndSet(false, true)) return
         if (!retomando) _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario", anexos = anexos)
         incompleta.value = ""
         perguntaPendente = texto
         EnvioDiagnostico.iniciar(anexos)
-        _ocupado.value = true
         interrompido = false
         metrica.value = ""
         val inicio = SystemClock.elapsedRealtime()
@@ -100,6 +101,29 @@ class ChatFlow(private val core: HugoCore) {
                 // A memória semântica é um complemento: se ela falhar (modelo de
                 // embedding ausente, índice corrompido), a conversa continua normalmente.
                 val modo = core.settings.modoProcessamento
+                val ferramenta = if (retomando) null else FerramentasLocais.selecionar(texto)
+                if (ferramenta != null) {
+                    metrica.value = "Preparando arquivo no aparelho"
+                    try {
+                        val arquivo = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            FerramentasLocais.executar(core.appContext(), ferramenta, anexos) { interrompido }
+                        }
+                        if (interrompido) {
+                            arquivo.arquivo.delete()
+                            responder("Operação cancelada.")
+                        } else {
+                            metrica.value = "Editor local · arquivo pronto"
+                            _mensagens.value += Mensagem("Arquivo pronto. Salve ou compartilhe a cópia.", arquivo = arquivo)
+                        }
+                    } catch (_: kotlinx.coroutines.CancellationException) {
+                        responder("Operação cancelada.")
+                    } catch (e: IllegalArgumentException) {
+                        responder(e.message ?: "Não foi possível editar este arquivo.", erro = true)
+                    } catch (_: java.io.IOException) {
+                        responder("Não foi possível gravar a cópia. Verifique o espaço disponível.", erro = true)
+                    }
+                    return@launch
+                }
                 val contexto = if (modo in setOf("remoto","manual")) emptyList() else runCatching { core.memory.buscar(texto, k = 4) }.getOrElse {
                     android.util.Log.w("HugoRota", "memória semântica indisponível: ${it.message}")
                     emptyList()
