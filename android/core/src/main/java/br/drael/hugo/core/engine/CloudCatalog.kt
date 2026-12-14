@@ -101,6 +101,34 @@ internal object CloudCatalog {
         else -> "Não foi possível concluir a verificação."
     }
 
+    /**
+     * OmniRoute (roteador próprio do dono). HTTPS em qualquer host; HTTP só em rede
+     * local/VPN (loopback, 10/8, 172.16/12, 192.168/16, 100.64/10 do Tailscale).
+     */
+    fun omniBase(address: String): String {
+        val uri = URI(address.trim().trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/models"))
+        val host = uri.host.orEmpty()
+        val privado = host == "localhost" || Regex("""^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)""").containsMatchIn(host)
+        require(host.isNotEmpty() && uri.userInfo == null && uri.query == null && uri.fragment == null &&
+            (uri.scheme == "https" || uri.scheme == "http" && privado)) { "Configure um endereço HTTPS ou HTTP da rede local." }
+        return uri.toString()
+    }
+
+    /** Lista os modelos do OmniRoute (GET /models). */
+    fun omniModels(p: ProviderRegistry.ProvedorConfig, onStatus: (Int) -> Unit = {}): List<String> {
+        val conn = URI(omniBase(p.url) + "/models").toURL().openConnection() as java.net.HttpURLConnection
+        try {
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 8000
+            conn.readTimeout = 15000
+            conn.setRequestProperty("Authorization", "Bearer " + chave(p.chave))
+            onStatus(conn.responseCode)
+            if (conn.responseCode != 200) throw HttpFailure(conn.responseCode)
+            val rows = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).getJSONArray("data")
+            return (0 until rows.length()).map { rows.getJSONObject(it).getString("id") }
+        } finally { conn.disconnect() }
+    }
+
     fun base(id: String, address: String): String {
         val uri = URI(address.trim().trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/models"))
         require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&

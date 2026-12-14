@@ -35,6 +35,8 @@ class ProviderRegistry(private val settings: SettingsStore) {
     )
 
     val catalogo = listOf(
+        Catalogo("omniroute", "OmniRoute (roteador próprio)", "http://192.168.0.10:20128/v1", "auto", true,
+            "Servidor OmniRoute do dono; tem prioridade sobre os demais provedores."),
         Catalogo("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "", true, "Catálogo nativo do Gemini."),
         Catalogo("gemini-openai", "Google Gemini (compatível com OpenAI)", "https://generativelanguage.googleapis.com/v1beta/openai",
             "gemini-2.5-flash", true, "Mesma chave do Gemini; endpoint /openai. Nível gratuito com limite de requisições."),
@@ -110,6 +112,13 @@ class ProviderRegistry(private val settings: SettingsStore) {
         var http: Int? = null
         val id = normalize(p).id
         if (p.chave.isBlank()) return Verificacao(emptyList(), "Credencial cadastrada: não. Catálogo não consultado.")
+        if (id == "omniroute") return try {
+            val ids = CloudCatalog.omniModels(p) { http = it }
+            Verificacao(ids, "Credencial cadastrada: sim. OmniRoute respondeu, HTTP $http. Modelos: ${ids.size}. " +
+                "Custo e franquia são controlados pelo próprio OmniRoute.")
+        } catch (e: Exception) {
+            Verificacao(emptyList(), "OmniRoute não respondeu. " + (http?.let { "HTTP $it. " } ?: "") + diagnostic(e))
+        }
         return try {
             val config = normalize(p).copy(chave = CloudCatalog.chave(p.chave))
             val catalogo = CloudCatalog.list(config, verifyAccount = config.id == "cloudflare", onStatus = { http = it }, registrar = false)
@@ -145,6 +154,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
         parcial: (String) -> Unit = {}
     ): Resultado {
         val provedores = configurados().filter { settings.modoProcessamento != "manual" || it.id == settings.manual }
+            .sortedBy { it.id != "omniroute" }
         if (provedores.isEmpty()) {
             EnvioDiagnostico.bloqueio("Nenhum provedor ativo")
             error("Nenhum provedor remoto configurado e ativo")
@@ -162,6 +172,14 @@ class ProviderRegistry(private val settings: SettingsStore) {
             try {
                 check(!cancelado()) { "Interrompido" }
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
+                if (p.id == "omniroute") {
+                    check(p.chave.isNotBlank()) { "Credencial não cadastrada." }
+                    val modelo = p.modelo.ifBlank { "auto" }
+                    EnvioDiagnostico.escolhido(modelo)
+                    val r = RemoteProvider.chamar(p.url, p.chave, modelo, prompt, contexto, historico, anexos, cancelado, parcial, output, omniroute = true)
+                    check(!cancelado()) { "Interrompido" }
+                    return Resultado(r.texto, r.modelo, p.nome, r.image)
+                }
                 check(p.id in CloudCatalog.compatible || p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
                 val tipos = if (anexos.isEmpty()) setOf("text") else anexos.map { CloudCatalog.inputType(it.mime) }.toSet()
                 if (p.id == "cloudflare" && anexos.size > (if (output == "image") 4 else 1)) error("Modelo incompatível com múltiplos anexos")

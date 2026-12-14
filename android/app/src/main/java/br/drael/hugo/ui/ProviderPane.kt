@@ -35,7 +35,7 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             Text(settings.rotuloProcessamento(id) + if (mode == id) " selecionado" else "")
         }
     }
-    val builtin = registry.catalogo.filter { it.id in setOf("gemini","gemini-openai","openrouter","cloudflare","groq","cerebras","nvidia","mistral","huggingface") }
+    val builtin = registry.catalogo.filter { it.id in setOf("omniroute","gemini","gemini-openai","openrouter","cloudflare","groq","cerebras","nvidia","mistral","huggingface") }
     val choices = builtin.map { it.id to it.nome } + entries.filter { e -> builtin.none { it.id == e.id } }.map { it.id to it.nome }
     choices.forEach { (id,name) -> OutlinedButton(onClick = { selected = id }) { Text(name) } }
     OutlinedButton(onClick = { selected = "custom-" + java.util.UUID.randomUUID() }) { Text("Adicionar provedor personalizado") }
@@ -86,7 +86,7 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
         Column {
             OutlinedTextField(name, { name = it }, label = { Text("Nome do provedor") }, readOnly = preset != null)
             if (selected == "cloudflare") OutlinedTextField(account, { account = it }, label = { Text("Identificador da conta") })
-            else OutlinedTextField(address, { if (address != it) secret = ""; address = it }, label = { Text("Endereço HTTPS da API") }, readOnly = preset != null)
+            else OutlinedTextField(address, { if (address != it) secret = ""; address = it }, label = { Text("Endereço HTTPS da API") }, readOnly = preset != null && selected != "omniroute")
             OutlinedTextField(secret, { secret = it }, label = { Text("Chave da API") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation())
             OutlinedTextField(model, { model = it }, label = { Text("Modelo ou vazio para automático") })
@@ -120,6 +120,7 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             }
             OutlinedButton(onClick = { model = "" }) { Text("Escolher modelo automaticamente") }
             if (selected == "cloudflare") Text("Inferência exige comprovação do plano Workers Free pela API da conta. Sem comprovação, o envio é bloqueado.")
+            if (selected == "omniroute") Text("Endereço do seu OmniRoute, ex.: http://192.168.0.10:20128/v1 (rede local) ou https://seu-servidor/v1. Use a chave criada em Dashboard → API Keys. Quando ativo, é tentado antes dos demais provedores.")
             if (selected.startsWith("custom")) Text("Catálogo compatível com OpenAI. A geração fica bloqueada enquanto o custo for desconhecido.")
             val filtered = models.filter { model.isBlank() || it.contains(model, ignoreCase = true) }
             filtered.take(12).forEach { id -> OutlinedButton(onClick = { model = id }) { Text(id) } }

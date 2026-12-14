@@ -186,15 +186,18 @@ class RemoteProvider(private val settings: SettingsStore) {
             parcial: (String) -> Unit = {},
             output: String = "text",
             open: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection },
-            groqVerified: Boolean = false
+            groqVerified: Boolean = false,
+            omniroute: Boolean = false
         ): Resultado {
             // Aceita o OpenRouter (modelos :free) e o endpoint compatível com OpenAI do
             // Google Gemini. O endereço é validado por CloudCatalog.base, que só admite
             // HTTPS em hosts conhecidos — nunca um servidor arbitrário.
             val compatGemini = urlBase.contains("generativelanguage.googleapis.com")
             val groq = CloudCatalog.known(urlBase) == "groq"
-            val base = CloudCatalog.base(if (groq) "groq" else if (compatGemini) "gemini-openai" else "openrouter", urlBase)
-            require(if (groq) groqVerified else if (compatGemini) CloudCatalog.freeGemma(modelo) else modelo.endsWith(":free") || modelo == "openrouter/free") {
+            // OmniRoute: o próprio roteador do dono escolhe provedor e franquia.
+            val base = if (omniroute) CloudCatalog.omniBase(urlBase)
+                else CloudCatalog.base(if (groq) "groq" else if (compatGemini) "gemini-openai" else "openrouter", urlBase)
+            require(omniroute || if (groq) groqVerified else if (compatGemini) CloudCatalog.freeGemma(modelo) else modelo.endsWith(":free") || modelo == "openrouter/free") {
                 "Modelo sem franquia gratuita confirmada."
             }
             val conn = open(URI("$base/chat/completions"))
