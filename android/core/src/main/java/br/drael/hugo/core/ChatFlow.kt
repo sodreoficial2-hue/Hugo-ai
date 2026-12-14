@@ -88,6 +88,13 @@ class ChatFlow(private val core: HugoCore) {
     private fun iniciar(texto: String, anterior: String, retomando: Boolean, anexos: List<Anexo> = emptyList()) {
         if (texto.isBlank() && anexos.isEmpty()) return
         if (!_ocupado.compareAndSet(false, true)) return
+        val contextoImagem = _mensagens.value.lastOrNull { mensagem ->
+            mensagem.arquivo?.mime?.startsWith("image/") == true ||
+                mensagem.anexos.any { it.mime.startsWith("image/") }
+        }
+        val originalImagem = _mensagens.value.asReversed().firstNotNullOfOrNull { mensagem ->
+            mensagem.anexos.singleOrNull()?.takeIf { it.mime.startsWith("image/") }
+        }
         if (!retomando) _mensagens.value = _mensagens.value + Mensagem(texto, autor = "usuario", anexos = anexos)
         incompleta.value = ""
         perguntaPendente = texto
@@ -101,6 +108,51 @@ class ChatFlow(private val core: HugoCore) {
                 // A memória semântica é um complemento: se ela falhar (modelo de
                 // embedding ausente, índice corrompido), a conversa continua normalmente.
                 val modo = core.settings.modoProcessamento
+                val podeEditarLocal = modo in setOf("local", "automatico", "economia")
+                val pedidoImagem = if (retomando) null else EditorImagem.selecionar(texto)
+                val restaurar = !retomando && texto.trim().trimEnd('.').equals("Restaure a foto original", ignoreCase = true)
+                val fonteAtual = anexos.singleOrNull()?.takeIf { it.mime.startsWith("image/") }
+                if (podeEditarLocal && restaurar && anexos.isEmpty()) {
+                    if (originalImagem == null) responder("Ainda não há uma fotografia original nesta conversa.", erro = true)
+                    else _mensagens.value += Mensagem("Original selecionado para a próxima edição.", anexos = listOf(originalImagem))
+                    return@launch
+                }
+                val temContextoImagem = anexos.any { it.mime.startsWith("image/") } ||
+                    (anexos.isEmpty() && contextoImagem != null)
+                if (podeEditarLocal && pedidoImagem != null && temContextoImagem) {
+                    if (anexos.isNotEmpty() && fonteAtual == null) {
+                        responder("Para editar, envie uma única fotografia por vez.", erro = true)
+                        return@launch
+                    }
+                    metrica.value = "Editor de imagens no aparelho · preparando"
+                    try {
+                        val arquivo = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            EditorImagem.executar(
+                                core.appContext(),
+                                pedidoImagem,
+                                fonteAtual ?: contextoImagem?.anexos?.singleOrNull(),
+                                contextoImagem?.arquivo,
+                                { interrompido }
+                            ) { porcentagem -> metrica.value = "Editor de imagens no aparelho · $porcentagem%" }
+                        }
+                        if (interrompido) {
+                            arquivo.arquivo.delete()
+                            responder("Edição cancelada.")
+                        } else {
+                            val duracao = SystemClock.elapsedRealtime() - inicio
+                            metrica.value = "Imagem pronta · ${duracao} ms"
+                            EnvioDiagnostico.concluido("local", "editor-convencional")
+                            _mensagens.value += Mensagem("Imagem editada. Você pode salvar, compartilhar ou pedir outro ajuste nesta conversa.", arquivo = arquivo)
+                        }
+                    } catch (_: kotlinx.coroutines.CancellationException) {
+                        responder("Edição cancelada.")
+                    } catch (e: IllegalArgumentException) {
+                        responder(e.message ?: "Não foi possível editar esta fotografia.", erro = true)
+                    } catch (_: java.io.IOException) {
+                        responder("Não foi possível gravar a foto editada. Verifique o espaço disponível.", erro = true)
+                    }
+                    return@launch
+                }
                 val ferramenta = if (retomando) null else FerramentasLocais.selecionar(texto)
                 if (ferramenta != null) {
                     metrica.value = "Preparando arquivo no aparelho"

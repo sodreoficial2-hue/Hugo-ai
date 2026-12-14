@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -346,7 +347,8 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
         if (!ocupado && mensagens.lastOrNull()?.erro == true && mensagens.dropLast(1).lastOrNull()?.anexos?.isNotEmpty() == true) {
             OutlinedButton(onClick = { core.chat.repetirComAnexos() }) { Text("Reenviar pedido com os anexos") }
         }
-        if (metrica.isNotBlank()) Text(metrica, style = MaterialTheme.typography.bodySmall)
+        if (metrica.isNotBlank()) Text(metrica, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -355,7 +357,9 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
         ) {
             items(mensagens) { m ->
                 Column {
-                    Bolha(m)
+                    Bolha(m, restaurarFoto = if (ocupado || settings.modoProcessamento == "remoto") null else {
+                        { core.chat.enviar("Restaure a foto original") }
+                    })
                     if (m.origem.isNotBlank()) Text(m.origem, style = MaterialTheme.typography.bodySmall)
                     m.imagem?.let { GeneratedImage(it) }
                 }
@@ -465,7 +469,7 @@ fun ChatPane(core: HugoCore, activity: Activity, settings: SettingsStore) {
 }
 
 @Composable
-private fun Bolha(m: Mensagem) {
+private fun Bolha(m: Mensagem, restaurarFoto: (() -> Unit)?) {
     val usuario = m.autor == "usuario"
     val bg = if (usuario) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
     val fg = if (usuario) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
@@ -477,13 +481,20 @@ private fun Bolha(m: Mensagem) {
             Column(Modifier.padding(12.dp).fillMaxWidth(0.85f)) {
                 Text(m.texto, style = MaterialTheme.typography.bodyLarge, color = fg)
                 m.anexos.forEach { a ->
+                    if (a.mime.startsWith("image/")) PreviaImagem(a, null, "Fotografia anexada: ${a.nome}")
                     Text(
                         "📎 ${a.nome}",
                         style = MaterialTheme.typography.labelMedium,
                         color = fg
                     )
                 }
-                m.arquivo?.let { AcoesArquivo(it) }
+                m.arquivo?.let { arquivo ->
+                    if (arquivo.mime.startsWith("image/")) {
+                        PreviaImagem(null, arquivo, "Prévia da fotografia editada")
+                        if (restaurarFoto != null) OutlinedButton(onClick = restaurarFoto) { Text("Voltar à foto original") }
+                    }
+                    AcoesArquivo(arquivo)
+                }
                 if (m.erro) {
                     Text(
                         "falha",
