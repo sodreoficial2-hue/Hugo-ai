@@ -2,6 +2,7 @@ package br.drael.hugo.core.engine
 
 import org.json.JSONArray
 import org.json.JSONObject
+import br.drael.hugo.core.ImagemHibrida
 import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 
@@ -175,10 +176,11 @@ internal object CloudCatalog {
                     val inputs = when {
                         task.equals("Text Generation", true) -> setOf("text")
                         id == "@cf/openai/whisper" -> setOf("audio")
-                        id == "@cf/black-forest-labs/flux-1-schnell" -> setOf("text")
+                        id == ImagemHibrida.FLUX1 -> setOf("text")
+                        id == ImagemHibrida.FLUX2 -> setOf("text", "image")
                         else -> emptySet()
                     }
-                    CloudModel(id,inputs,freeWorkers && inputs.isNotEmpty(), if (id == "@cf/black-forest-labs/flux-1-schnell") setOf("image") else setOf("text"))
+                    CloudModel(id,inputs,freeWorkers && inputs.isNotEmpty(), if (id in setOf(ImagemHibrida.FLUX1, ImagemHibrida.FLUX2)) setOf("image") else setOf("text"))
                 } else CloudModel(id, strings(row.optJSONObject("architecture")?.optJSONArray("input_modalities")), free, strings(row.optJSONObject("architecture")?.optJSONArray("output_modalities")))
             }
         } finally { conn.disconnect() }

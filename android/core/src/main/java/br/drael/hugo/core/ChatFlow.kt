@@ -176,6 +176,10 @@ class ChatFlow(private val core: HugoCore) {
                     }
                     return@launch
                 }
+                val pedidoVisual = ImagemHibrida.pedido(texto, anexos.any { it.mime.startsWith("image/") } ||
+                    (anexos.isEmpty() && contextoImagem != null && Regex("foto|imagem|fundo|barba|rosto|olhos|desenho", RegexOption.IGNORE_CASE).containsMatchIn(texto)))
+                val tipoSaida = if (pedidoVisual || pedidoImagem != null && temContextoImagem) "image"
+                    else br.drael.hugo.core.engine.CloudCatalog.outputType(texto)
                 val contexto = if (modo in setOf("remoto","manual")) emptyList() else runCatching { core.memory.buscar(texto, k = 4) }.getOrElse {
                     android.util.Log.w("HugoRota", "memória semântica indisponível: ${it.message}")
                     emptyList()
@@ -198,17 +202,26 @@ class ChatFlow(private val core: HugoCore) {
                         .filter { !it.erro }.takeLast(8).map { (if (it.autor == "usuario") "user" else "assistant") to it.texto.takeLast(3000) }
                         else emptyList()
                     metrica.value = "Consultando provedores externos compatíveis"
-                    val r = core.providers.completar(promptNuvem, emptyList(), historico, anexosNuvem, { interrompido }) { parcial.value = it }
+                    val referencia = if (pedidoVisual && anexos.isEmpty() && contextoImagem != null)
+                        contextoImagem.arquivo?.let(ImagemHibrida::referencia) ?: contextoImagem.anexos.singleOrNull()
+                    else null
+                    val entradas = if (referencia == null) anexosNuvem else listOf(referencia)
+                    val r = core.providers.completar(promptNuvem, emptyList(), historico, entradas,
+                        cancelado = { interrompido }, output = tipoSaida) { parcial.value = it }
+                    val arquivo = r.image?.takeUnless { interrompido }?.let { ImagemHibrida.salvar(core.appContext(), it) }
+                    if (interrompido) arquivo?.arquivo?.delete()
+                    if (!interrompido && tipoSaida == "image" && arquivo == null)
+                        throw java.io.IOException("O provedor não retornou uma imagem válida.")
                     if (!interrompido) {
                         EnvioDiagnostico.concluido("nuvem", r.modelo)
                         metrica.value = "Nuvem · ${r.provedor} · ${r.modelo}"
-                        _mensagens.value = _mensagens.value + Mensagem(r.texto, imagem = r.image, origem = metrica.value)
+                        _mensagens.value = _mensagens.value + Mensagem(r.texto, origem = metrica.value, arquivo = arquivo)
                     } else if (parcial.value.isNotBlank()) responder(parcial.value)
                     return true
                 }
                 // A nuvem é uma ALTERNATIVA, nunca um requisito. Só o modo "local"
                 // (ou a ausência de autorização) impede o envio para fora.
-                                val exigeNuvem = precisaMultimodal || br.drael.hugo.core.engine.CloudCatalog.outputType(texto) != "text"
+                                val exigeNuvem = precisaMultimodal || tipoSaida != "text"
                 val rotaPedido = RotaPedido.decidir(modo, core.settings.permiteNuvem, exigeNuvem)
                 val nuvemBloqueada = !rotaPedido.nuvem
                 val prefereNuvem = modo in setOf("manual", "remoto")
@@ -216,6 +229,7 @@ class ChatFlow(private val core: HugoCore) {
                     (exigeNuvem || prefereNuvem || (modo == "automatico" && texto.length > 700))
                 if (tentouNuvem) {
                     try { if (tentarNuvem()) return@launch }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) {
                         // Indisponibilidade de um provedor externo NÃO interrompe o Chat:
                         // registra o motivo e segue para o motor local.
@@ -381,6 +395,8 @@ class ChatFlow(private val core: HugoCore) {
                         "O aplicativo tenta ativar automaticamente qualquer modelo já baixado.",
                     erro = true
                 )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                responder("Operação cancelada.")
             } catch (e: Throwable) {
                 // Registra tipo, mensagem, stack trace, thread, modelo e estado do motor.
                 br.drael.hugo.core.diag.Diagnostico.registrarFalha(core.appContext(), "chat.enviar", e)

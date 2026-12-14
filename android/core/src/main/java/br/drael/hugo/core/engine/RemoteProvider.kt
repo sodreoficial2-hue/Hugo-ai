@@ -1,6 +1,7 @@
 package br.drael.hugo.core.engine
 
 import br.drael.hugo.core.Anexo
+import br.drael.hugo.core.ImagemHibrida
 import br.drael.hugo.core.settings.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,7 +31,7 @@ class RemoteProvider(private val settings: SettingsStore) {
 
     companion object {
         internal fun workers(p: ProviderRegistry.ProvedorConfig, model: String, prompt: String,
-            history: List<Pair<String,String>>, anexos: List<Anexo>): Resultado {
+            history: List<Pair<String,String>>, anexos: List<Anexo>, cancelado: () -> Boolean): Resultado {
             require(model.matches(Regex("@[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+")))
             val base = CloudCatalog.base("cloudflare",p.url).removeSuffix("/v1")
             val conn = URI("$base/run/$model").toURL().openConnection() as HttpURLConnection
@@ -41,7 +42,12 @@ class RemoteProvider(private val settings: SettingsStore) {
                 conn.connectTimeout = 8000
                 conn.readTimeout = 30000
                 conn.setRequestProperty("Authorization","Bearer " + p.chave)
-                if (model == "@cf/black-forest-labs/flux-1-schnell") {
+                if (model == ImagemHibrida.FLUX2) {
+                    val boundary = "HugoAI-" + java.util.UUID.randomUUID()
+                    conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                    conn.setChunkedStreamingMode(16384)
+                    conn.outputStream.use { ImagemHibrida.enviarFlux2(it, boundary, prompt, anexos, cancelado) }
+                } else if (model == ImagemHibrida.FLUX1) {
                     conn.setRequestProperty("Content-Type","application/json")
                     conn.outputStream.use { it.write(JSONObject().put("prompt",prompt).toString().toByteArray()) }
                 } else if (anexos.isNotEmpty()) {
@@ -59,9 +65,20 @@ class RemoteProvider(private val settings: SettingsStore) {
                 val status = conn.responseCode
                 br.drael.hugo.core.diag.EnvioDiagnostico.codigo(status)
                 if (status !in 200..299) throw CloudCatalog.HttpFailure(status)
-                val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val data = JSONObject(conn.inputStream.bufferedReader().use { reader ->
+                    val body = StringBuilder()
+                    val buffer = CharArray(8192)
+                    while (true) {
+                        if (cancelado()) throw kotlinx.coroutines.CancellationException()
+                        val n = reader.read(buffer)
+                        if (n < 0) break
+                        if (body.length + n > 12_100_000) throw java.io.IOException("Resposta acima do limite.")
+                        body.append(buffer, 0, n)
+                    }
+                    body.toString()
+                })
                 check(data.optBoolean("success"))
-                if (model == "@cf/black-forest-labs/flux-1-schnell") {
+                if (model in setOf(ImagemHibrida.FLUX1, ImagemHibrida.FLUX2)) {
                     val image = data.getJSONObject("result").getString("image")
                     check(image.length in 1..12000000)
                     return Resultado("Imagem gerada.",model,image = image)

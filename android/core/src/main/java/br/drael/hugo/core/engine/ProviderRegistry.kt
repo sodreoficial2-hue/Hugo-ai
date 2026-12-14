@@ -113,6 +113,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
         historico: List<Pair<String, String>>,
         anexos: List<Anexo> = emptyList(),
         cancelado: () -> Boolean = { false },
+        output: String = CloudCatalog.outputType(prompt),
         parcial: (String) -> Unit = {}
     ): Resultado {
         val provedores = configurados().filter { settings.modoProcessamento != "manual" || it.id == settings.manual }
@@ -121,7 +122,6 @@ class ProviderRegistry(private val settings: SettingsStore) {
             error("Nenhum provedor remoto configurado e ativo")
         }
         val erros = mutableListOf<String>()
-        val output = CloudCatalog.outputType(prompt)
         for (entry in provedores.take(8)) {
             val p = normalize(entry)
             EnvioDiagnostico.tentativa(p.id)
@@ -135,9 +135,9 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
                 check(p.id in CloudCatalog.compatible || p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
                 val tipos = if (anexos.isEmpty()) setOf("text") else anexos.map { CloudCatalog.inputType(it.mime) }.toSet()
-                if (p.id == "cloudflare" && anexos.size > 1) error("Modelo incompatível com múltiplos anexos")
+                if (p.id == "cloudflare" && anexos.size > (if (output == "image") 4 else 1)) error("Modelo incompatível com múltiplos anexos")
                 val catalog = CloudCatalog.list(p, verifyAccount = true)
-                if (p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
+                if (output != "image" && p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
                 if (catalog.none { it.free } && !verified(p)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
                 val modelos = catalog.filter { (it.free || verified(p)) && it.inputs.containsAll(tipos) && output in it.outputs }
                     .sortedByDescending { model ->
@@ -150,18 +150,20 @@ class ProviderRegistry(private val settings: SettingsStore) {
                         }
                     }
                 val modelo = modelos.firstOrNull { p.modelo.isBlank() || it.id == p.modelo }
-                    ?: modelos.firstOrNull { anexos.isNotEmpty() && settings.modoProcessamento != "manual" }
+                    ?: modelos.firstOrNull { (anexos.isNotEmpty() || output == "image") && settings.modoProcessamento != "manual" }
                     ?: error("Nenhum modelo gratuito compatível")
                 check(!cancelado()) { "Interrompido" }
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
                 EnvioDiagnostico.escolhido(modelo.id)
                 val r = when (p.id) {
                     "gemini" -> RemoteProvider.gemini(p, modelo.id, prompt, historico, anexos, cancelado, parcial)
-                    "cloudflare" -> RemoteProvider.workers(p, modelo.id, prompt, historico, anexos)
+                    "cloudflare" -> RemoteProvider.workers(p, modelo.id, prompt, historico, anexos, cancelado)
                     else -> RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, anexos, cancelado, parcial, output, groqVerified = verified(p))
                 }
+                check(!cancelado()) { "Interrompido" }
                 return Resultado(r.texto, r.modelo, p.nome, r.image)
             } catch (e: Exception) {
+                if (cancelado()) throw kotlinx.coroutines.CancellationException()
                 val seguro = when (e) {
                     is CloudCatalog.HttpFailure, is java.io.IOException -> diagnostic(e)
                     else -> e.message?.takeIf { it in setOf("Interrompido","Envio à nuvem desativado","Modelo incompatível com múltiplos anexos","Custo da conta desconhecido. Inferência bloqueada.","Modelo indisponível neste catálogo.","Conexão disponível. Custo zero não confirmado para esta conta.","Nenhum modelo gratuito compatível") } ?: "Falha no protocolo do provedor"
