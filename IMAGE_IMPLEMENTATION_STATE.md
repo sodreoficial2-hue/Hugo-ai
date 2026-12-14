@@ -9,3 +9,14 @@
 - Pendente. Pipeline colaborativo de ferramentas especializadas, avaliação de descrições visuais, desfazer vários passos, fila persistente e retomada de inferência.
 - Bloqueada nesta execução. Validação de TalkBack, tempo e memória máximos sob carga real, bateria, comportamento térmico e aceleração Adreno/Hexagon do RMX3709. O aparelho físico não está conectado ao ambiente de execução.
 - Nenhum código ou peso externo novo foi incorporado. A integração remota segue o protocolo publicado pelo provedor e reutiliza Android SDK, Kotlin, coroutines e clientes do Hugo AI.
+
+## Validação da v0.1.30
+
+- Testada em emulador Android 16. A requisição multipart continha os pixels da imagem de referência e as dimensões pedidas. O arquivo gerado a partir da resposta de teste foi validado e comparado byte a byte. O CI também executou chat local e edição offline com a rede desligada.
+- Geração ou edição efetiva nos servidores da Cloudflare continua sem teste autenticado. O teste do formato usa uma imagem de referência gerada no próprio emulador.
+- [GitHub Actions](https://github.com/sodreoficial2-hue/Hugo-ai/actions/runs/49195272576) e [Release assinada](https://github.com/sodreoficial2-hue/Hugo-ai/releases/tag/v0.1.30). O APK baixado da Release corresponde ao APK validado no CI.
+
+## Referências de licenciamento consultadas
+
+- SDAI-KMP `83f38992e623d2d1f510365a387a29aa0993e2b1` (AGPL-3.0) e ComfyUI `e9046258e6b3b08f4b22e7b1cd6c99dca31b6d69` (GPL-3.0). Nenhum código incorporado.
+- Real-ESRGAN-ncnn-vulkan `37026f49824c5cf84062e7c6a5dd71445dcf610f` (MIT), LaMa `786f5936b27fb3dacd2b1ad799e4de968ea697e7` (Apache-2.0) e GFPGAN `7552a7791caad982045a7bbe5634bbf1cd5c8679` (Apache-2.0 com componentes de terceiros). Ainda é preciso verificar pesos e dependências antes de incorporar.
