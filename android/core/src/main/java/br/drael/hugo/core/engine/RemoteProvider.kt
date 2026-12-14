@@ -41,7 +41,7 @@ class RemoteProvider(private val settings: SettingsStore) {
                 conn.doOutput = true
                 conn.connectTimeout = 8000
                 conn.readTimeout = 30000
-                conn.setRequestProperty("Authorization","Bearer " + p.chave)
+                conn.setRequestProperty("Authorization","Bearer " + CloudCatalog.chave(p.chave))
                 if (model == ImagemHibrida.FLUX2) {
                     val boundary = "HugoAI-" + java.util.UUID.randomUUID()
                     conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
@@ -50,6 +50,15 @@ class RemoteProvider(private val settings: SettingsStore) {
                 } else if (model == ImagemHibrida.FLUX1) {
                     conn.setRequestProperty("Content-Type","application/json")
                     conn.outputStream.use { it.write(JSONObject().put("prompt",prompt).toString().toByteArray()) }
+                } else if (model == CloudCatalog.WORKERS_VISION) {
+                    val anexo = anexos.singleOrNull()
+                    val body = JSONObject().put("prompt", prompt)
+                    if (anexo != null) {
+                        require(anexo.mime in setOf("image/png","image/jpeg","image/webp"))
+                        body.put("image", "data:${anexo.mime};base64,${anexo.base64}")
+                    }
+                    conn.setRequestProperty("Content-Type","application/json")
+                    conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 } else if (anexos.isNotEmpty()) {
                     require(model == "@cf/openai/whisper" && anexos.any { it.mime.startsWith("audio/") })
                     val audio = anexos.first { it.mime.startsWith("audio/") }
@@ -64,7 +73,30 @@ class RemoteProvider(private val settings: SettingsStore) {
                 }
                 val status = conn.responseCode
                 br.drael.hugo.core.diag.EnvioDiagnostico.codigo(status)
-                if (status !in 200..299) throw CloudCatalog.HttpFailure(status)
+                if (status !in 200..299) {
+                    val detalhe = runCatching { conn.errorStream?.bufferedReader()?.use { reader ->
+                        val buffer = CharArray(4096); val n = reader.read(buffer)
+                        if (n > 0) CloudCatalog.codigoWorkers(JSONObject(String(buffer,0,n))) else null
+                    } }.getOrNull()
+                    throw CloudCatalog.HttpFailure(status, detalhe)
+                }
+                val tipo = conn.contentType?.substringBefore(';')?.trim()?.lowercase()
+                if (model in setOf(ImagemHibrida.FLUX1, ImagemHibrida.FLUX2) &&
+                    tipo in setOf("image/png", "image/jpeg", "image/webp", "application/octet-stream")) {
+                    val bytes = java.io.ByteArrayOutputStream()
+                    conn.inputStream.use { input ->
+                        val buffer = ByteArray(16384)
+                        while (true) {
+                            if (cancelado()) throw kotlinx.coroutines.CancellationException()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            if (bytes.size() + n > 9_000_000) throw CloudCatalog.Protocolo("Imagem da Cloudflare excede o limite.")
+                            bytes.write(buffer, 0, n)
+                        }
+                    }
+                    if (bytes.size() == 0) throw CloudCatalog.Protocolo("Cloudflare devolveu imagem vazia.")
+                    return Resultado("Imagem gerada.", model, image = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP))
+                }
                 val data = JSONObject(conn.inputStream.bufferedReader().use { reader ->
                     val body = StringBuilder()
                     val buffer = CharArray(8192)
@@ -77,13 +109,13 @@ class RemoteProvider(private val settings: SettingsStore) {
                     }
                     body.toString()
                 })
-                check(data.optBoolean("success"))
+                if (!data.optBoolean("success")) throw CloudCatalog.Protocolo(CloudCatalog.erroWorkers(CloudCatalog.codigoWorkers(data)))
                 if (model in setOf(ImagemHibrida.FLUX1, ImagemHibrida.FLUX2)) {
                     val image = data.getJSONObject("result").getString("image")
                     check(image.length in 1..12000000)
                     return Resultado("Imagem gerada.",model,image = image)
                 }
-                val text = data.getJSONObject("result").getString(if (anexos.isEmpty()) "response" else "text")
+                val text = data.getJSONObject("result").getString(if (model == "@cf/openai/whisper") "text" else "response")
                 check(text.isNotBlank())
                 return Resultado(text,model)
             } finally { conn.disconnect() }
@@ -104,7 +136,7 @@ class RemoteProvider(private val settings: SettingsStore) {
                 conn.connectTimeout = 8000
                 conn.readTimeout = 30000
                 conn.setRequestProperty("Content-Type","application/json")
-                conn.setRequestProperty("x-goog-api-key",p.chave)
+                conn.setRequestProperty("x-goog-api-key", CloudCatalog.chave(p.chave))
                 val turns = JSONArray()
                 for ((role, msg) in history) turns.put(JSONObject().put("role", if (role == "assistant") "model" else "user")
                     .put("parts", JSONArray().put(JSONObject().put("text",msg))))
@@ -162,7 +194,7 @@ class RemoteProvider(private val settings: SettingsStore) {
             val compatGemini = urlBase.contains("generativelanguage.googleapis.com")
             val groq = CloudCatalog.known(urlBase) == "groq"
             val base = CloudCatalog.base(if (groq) "groq" else if (compatGemini) "gemini-openai" else "openrouter", urlBase)
-            require(if (groq) groqVerified else if (compatGemini) CloudCatalog.freeGemma(modelo) else modelo.endsWith(":free")) {
+            require(if (groq) groqVerified else if (compatGemini) CloudCatalog.freeGemma(modelo) else modelo.endsWith(":free") || modelo == "openrouter/free") {
                 "Modelo sem franquia gratuita confirmada."
             }
             val conn = open(URI("$base/chat/completions"))
@@ -173,7 +205,7 @@ class RemoteProvider(private val settings: SettingsStore) {
             conn.readTimeout = 120_000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
-            if (chave.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $chave")
+            if (chave.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer " + CloudCatalog.chave(chave))
 
             val msgs = JSONArray()
             contexto.forEach { msgs.put(JSONObject().put("role", "system").put("content", it)) }

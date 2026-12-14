@@ -20,3 +20,8 @@
 
 - SDAI-KMP `83f38992e623d2d1f510365a387a29aa0993e2b1` (AGPL-3.0) e ComfyUI `e9046258e6b3b08f4b22e7b1cd6c99dca31b6d69` (GPL-3.0). Nenhum código incorporado.
 - Real-ESRGAN-ncnn-vulkan `37026f49824c5cf84062e7c6a5dd71445dcf610f` (MIT), LaMa `786f5936b27fb3dacd2b1ad799e4de968ea697e7` (Apache-2.0) e GFPGAN `7552a7791caad982045a7bbe5634bbf1cd5c8679` (Apache-2.0 com componentes de terceiros). Ainda é preciso verificar pesos e dependências antes de incorporar.
+
+## v0.1.31
+
+- Corrige a seleção de modelos por operação e melhora o diagnóstico dos catálogos e requisições. Acrescenta análise visual via Workers AI em contas elegíveis. O modelo Llama Vision exige aceite prévio dos termos da Meta na conta.
+- O teste de provedores consulta catálogos sem execução de inferência. Testes autenticados de imagem continuam dependentes de credenciais no dispositivo.

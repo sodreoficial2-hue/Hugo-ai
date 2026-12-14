@@ -9,11 +9,28 @@ import javax.net.ssl.HttpsURLConnection
 internal data class CloudModel(val id: String, val inputs: Set<String>, val free: Boolean, val outputs: Set<String> = setOf("text"))
 
 internal object CloudCatalog {
+    const val WORKERS_VISION = "@cf/meta/llama-3.2-11b-vision-instruct"
+
+    fun chave(raw: String): String {
+        val valor = raw.trim().replace(Regex("^Bearer\\s+", RegexOption.IGNORE_CASE), "").trim().trim('"', '\'').trim()
+        require(valor.isNotEmpty() && valor.none { it.isWhitespace() || it.isISOControl() }) { "Credencial ausente ou com caracteres inválidos." }
+        return valor
+    }
+
+    class Protocolo(val motivo: String) : java.io.IOException(motivo)
+    fun erroWorkers(code: Int?): String = when (code) {
+        5004 -> "Cloudflare recusou a codificação do anexo (5004)."
+        5016 -> "A conta precisa aceitar os termos do Llama Vision no Cloudflare (5016)."
+        else -> "Cloudflare recusou a operação" + (code?.let { " (código $it)" } ?: "") + "."
+    }
+
+    fun codigoWorkers(dados: JSONObject?): Int? = dados?.optJSONArray("errors")?.optJSONObject(0)?.optInt("code")?.takeIf {it > 0}
+
     private fun strings(a: JSONArray?): Set<String> =
         (0 until (a?.length() ?: 0)).map { a!!.getString(it) }.toSet()
 
     internal fun zeroPrice(id: String, prices: Map<String,String>): Boolean =
-        id.endsWith(":free") && "prompt" in prices && "completion" in prices &&
+        (id.endsWith(":free") || id == "openrouter/free") && "prompt" in prices && "completion" in prices &&
             prices.values.all { it.toBigDecimalOrNull()?.signum() == 0 }
 
     // Gemma 4: free input/output, no paid tier in the Google pricing sheet reviewed 2026-12-07.
@@ -65,9 +82,10 @@ internal object CloudCatalog {
         it.value == address.trim().trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/models")
     }?.key
 
-    class HttpFailure(val code: Int): java.io.IOException("HTTP " + code)
+    class HttpFailure(val code: Int, val workers: Int? = null): java.io.IOException("HTTP " + code)
     fun diagnostic(e: Exception): String = when (e) {
-        is HttpFailure -> "HTTP " + e.code + " — " + when (e.code) {
+        is Protocolo -> e.motivo
+        is HttpFailure -> if (e.workers != null) "HTTP " + e.code + " — " + erroWorkers(e.workers) else "HTTP " + e.code + " — " + when (e.code) {
             401 -> "Chave ausente, inválida ou expirada."
             403 -> "Acesso negado. Confira as permissões da chave ou as restrições da conta."
             404 -> "Endereço ou modelo indisponível."
@@ -138,42 +156,72 @@ internal object CloudCatalog {
         } finally { conn.disconnect() }
     }
 
-    fun list(p: ProviderRegistry.ProvedorConfig, verifyAccount: Boolean = false): List<CloudModel> {
+    private fun pagina(p: ProviderRegistry.ProvedorConfig, url: String, onStatus: (Int) -> Unit): JSONObject {
+        val conn = URI(url).toURL().openConnection() as HttpsURLConnection
+        try {
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 8000
+            conn.readTimeout = 12000
+            if (p.chave.isNotBlank()) {
+                if (p.id == "gemini") conn.setRequestProperty("x-goog-api-key", chave(p.chave))
+                else conn.setRequestProperty("Authorization", "Bearer " + chave(p.chave))
+            }
+            val status = conn.responseCode
+            onStatus(status)
+            if (status !in 200..299) throw HttpFailure(status)
+            return try { JSONObject(conn.inputStream.bufferedReader().use { it.readText() }) }
+            catch (_: org.json.JSONException) { throw Protocolo("Catálogo retornou JSON inválido.") }
+        } finally { conn.disconnect() }
+    }
+
+    fun list(p: ProviderRegistry.ProvedorConfig, verifyAccount: Boolean = false, onStatus: (Int) -> Unit = {}, registrar: Boolean = verifyAccount): List<CloudModel> {
         val root = base(p.id, p.url)
         val url = when (p.id) {
             "cloudflare" -> root.removeSuffix("/v1") + "/models/search?per_page=100"
             "gemini" -> root + "/models?pageSize=1000"
             else -> root + "/models"
         }
-        val conn = URI(url).toURL().openConnection() as HttpsURLConnection
-        return try {
-            conn.instanceFollowRedirects = false
-            conn.connectTimeout = 8000
-            conn.readTimeout = 12000
-            if (p.chave.isNotBlank()) {
-                if (p.id == "gemini") conn.setRequestProperty("x-goog-api-key", p.chave)
-                else conn.setRequestProperty("Authorization", "Bearer " + p.chave)
+        fun ler(endpoint: String) = pagina(p, endpoint) { status ->
+            if (registrar) br.drael.hugo.core.diag.EnvioDiagnostico.codigo(status)
+            onStatus(status)
+        }
+        val primeira = ler(url)
+        val paginas = mutableListOf(primeira)
+        if (p.id == "cloudflare") {
+            val total = primeira.optJSONObject("result_info")?.optInt("total_pages",1) ?: 1
+            for (n in 2..total.coerceAtMost(5)) paginas += ler(url + "&page=" + n)
+        }
+        if (p.id == "gemini") {
+            repeat(4) {
+                val token = paginas.last().optString("nextPageToken")
+                if (token.isNotBlank()) paginas += ler(url + "&pageToken=" + java.net.URLEncoder.encode(token,"UTF-8"))
             }
-            val status = conn.responseCode
-            if (verifyAccount) br.drael.hugo.core.diag.EnvioDiagnostico.codigo(status)
-            if (status !in 200..299) throw HttpFailure(status)
-            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val rows = json.getJSONArray(when(p.id) { "gemini" -> "models"; "cloudflare" -> "result"; else -> "data" })
-            val freeWorkers = p.id == "cloudflare" && verifyAccount && workersFree(root,p.chave)
-            (0 until rows.length()).map { i ->
-                val row = rows.getJSONObject(i)
-                val id = if (p.id == "gemini" || p.id == "cloudflare") row.getString("name").removePrefix("models/") else row.getString("id")
+        }
+        val freeWorkers = p.id == "cloudflare" && verifyAccount && workersFree(root,chave(p.chave))
+        return paginas.flatMap { json ->
+            if (p.id == "cloudflare" && !json.optBoolean("success")) throw Protocolo(erroWorkers(codigoWorkers(json)))
+            val rows = json.optJSONArray(when(p.id) { "gemini" -> "models"; "cloudflare" -> "result"; else -> "data" })
+                ?: throw Protocolo("Catálogo respondeu sem a lista esperada de modelos.")
+            (0 until rows.length()).mapNotNull { i ->
+                val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                val id = if (p.id == "gemini" || p.id == "cloudflare") row.optString("name").removePrefix("models/") else row.optString("id")
+                if (!id.matches(Regex("@?[A-Za-z0-9._:/-]{1,160}"))) return@mapNotNull null
                 val price = row.optJSONObject("pricing")
                 val free = p.id == "openrouter" && price != null &&
                     zeroPrice(id, price.keys().asSequence().associateWith { price.optString(it) })
-                if (p.id == "gemini") CloudModel(id, setOf("text","image","file"),
-                    freeGemma(id) && "generateContent" in strings(row.optJSONArray("supportedGenerationMethods")))
-                else if (p.id == "gemini-openai") CloudModel(id, setOf("text","image"), freeGemma(id))
+                if (p.id == "gemini") {
+                    val methods = strings(row.optJSONArray("supportedGenerationMethods"))
+                    val canGenerate = methods.any { it == "generateContent" || it == "streamGenerateContent" }
+                    val entradas = if (freeGemma(id) && canGenerate) setOf("text","image") else emptySet()
+                    CloudModel(id, entradas, freeGemma(id) && canGenerate)
+                }
+                else if (p.id == "gemini-openai") CloudModel(id, if (freeGemma(id)) setOf("text","image") else emptySet(), freeGemma(id))
                 else if (p.id == "groq" && id == "qwen/qwen3.8-27b") CloudModel(id, setOf("text","image"), false)
                 else if (p.id in compatible) CloudModel(id, setOf("text"), false)
                 else if (p.id == "cloudflare") {
                     val task = row.optJSONObject("task")?.optString("name").orEmpty()
                     val inputs = when {
+                        id == WORKERS_VISION -> setOf("text", "image")
                         task.equals("Text Generation", true) -> setOf("text")
                         id == "@cf/openai/whisper" -> setOf("audio")
                         id == ImagemHibrida.FLUX1 -> setOf("text")
@@ -181,9 +229,15 @@ internal object CloudCatalog {
                         else -> emptySet()
                     }
                     CloudModel(id,inputs,freeWorkers && inputs.isNotEmpty(), if (id in setOf(ImagemHibrida.FLUX1, ImagemHibrida.FLUX2)) setOf("image") else setOf("text"))
-                } else CloudModel(id, strings(row.optJSONObject("architecture")?.optJSONArray("input_modalities")), free, strings(row.optJSONObject("architecture")?.optJSONArray("output_modalities")))
+                } else {
+                    val architecture = row.optJSONObject("architecture")
+                    val inputs = strings(architecture?.optJSONArray("input_modalities"))
+                    val outputs = strings(architecture?.optJSONArray("output_modalities"))
+                    CloudModel(id, if (id == "openrouter/free") setOf("text","image") else inputs,
+                        free, if (id == "openrouter/free") setOf("text") else outputs)
+                }
             }
-        } finally { conn.disconnect() }
+        }.distinctBy { it.id }
     }
 }
 

@@ -1,6 +1,10 @@
 package br.drael.hugo.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -8,6 +12,8 @@ import br.drael.hugo.core.HugoCore
 import br.drael.hugo.core.engine.ProviderRegistry.ProvedorConfig
 import br.drael.hugo.core.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,6 +39,28 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
     val choices = builtin.map { it.id to it.nome } + entries.filter { e -> builtin.none { it.id == e.id } }.map { it.id to it.nome }
     choices.forEach { (id,name) -> OutlinedButton(onClick = { selected = id }) { Text(name) } }
     OutlinedButton(onClick = { selected = "custom-" + java.util.UUID.randomUUID() }) { Text("Adicionar provedor personalizado") }
+    var todosStatus by remember { mutableStateOf("") }
+    var testandoTodos by remember { mutableStateOf(false) }
+    OutlinedButton(enabled = !testandoTodos && entries.isNotEmpty(), onClick = {
+        testandoTodos = true
+        todosStatus = "Consultando catálogos."
+        val cadastrados = entries.toList()
+        scope.launch {
+            try {
+                todosStatus = withContext(Dispatchers.IO) {
+                    kotlinx.coroutines.coroutineScope {
+                        cadastrados.map { provedor ->
+                            async { provedor.nome + ": " + registry.verificar(provedor).descricao }
+                        }.awaitAll().joinToString("\n\n")
+                    }
+                }
+            } finally { testandoTodos = false }
+        }
+    }) { Text("Testar todos os provedores") }
+    if (todosStatus.isNotBlank()) {
+        Text(todosStatus, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        OutlinedButton(onClick = { core.voice.falar(todosStatus) }) { Text("Ler resultados dos provedores") }
+    }
     if (selected.isEmpty()) return
     key(selected) {
         val preset = builtin.find { it.id == selected }
@@ -70,16 +98,16 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
                 val p = entry()
                 scope.launch {
                     try {
-                        val result = withContext(Dispatchers.IO) { registry.modelos(registry.normalize(p)) to registry.estadoConta(registry.normalize(p)) }
-                        models = result.first
-                        status = "Catálogo acessível. Modelos encontrados: " + models.size + ". " + result.second
+                        val result = withContext(Dispatchers.IO) { registry.verificar(p) }
+                        models = result.modelos
+                        status = result.descricao
                     } catch (e: Exception) { models = emptyList(); status = registry.diagnostic(e) }
                     finally { busy = false }
                 }
             }) { Text("Testar conexão e atualizar modelos") }
             Text(status)
             OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(
-                "Hugo AI 0.1.27 · " + (preset?.nome ?: "Provedor cadastrado") + " · " + status
+                "Hugo AI 0.1.31 · " + (preset?.nome ?: "Provedor cadastrado") + " · " + status
             )) }) { Text("Copiar diagnóstico de conexão") }
             if (registry.normalize(entry()).id == "groq") {
                 Text("O Groq lista modelos sem informar o plano de cobrança. Confira a organização desta chave no painel Groq antes de liberar a geração.")

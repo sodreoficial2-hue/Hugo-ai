@@ -91,7 +91,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
     private var verifiedKey = ""
     private var verifiedUntil = 0L
     @Synchronized fun confirmGroq(key: String) {
-        verifiedKey = key
+        verifiedKey = runCatching { CloudCatalog.chave(key) }.getOrDefault("")
         verifiedUntil = android.os.SystemClock.elapsedRealtime() + 15 * 60_000L
     }
     @Synchronized private fun verified(p: ProvedorConfig) = p.id == "groq" && p.chave.isNotBlank() &&
@@ -104,6 +104,34 @@ class ProviderRegistry(private val settings: SettingsStore) {
     fun diagnostic(e: Exception) = CloudCatalog.diagnostic(e)
     fun configurados() = todos().filter { it.ativo && it.url.isNotBlank() }
     fun estadoConta(p: ProvedorConfig) = CloudCatalog.accountStatus(p)
+    data class Verificacao(val modelos: List<String>, val descricao: String)
+
+    fun verificar(p: ProvedorConfig): Verificacao {
+        var http: Int? = null
+        val id = normalize(p).id
+        if (p.chave.isBlank()) return Verificacao(emptyList(), "Credencial cadastrada: não. Catálogo não consultado.")
+        return try {
+            val config = normalize(p).copy(chave = CloudCatalog.chave(p.chave))
+            val catalogo = CloudCatalog.list(config, verifyAccount = config.id == "cloudflare", onStatus = { http = it }, registrar = false)
+            val gratuitos = catalogo.filter { it.free || verified(config) }
+            val visao = gratuitos.count { "image" in it.inputs && "text" in it.outputs }
+            val geracao = gratuitos.count { "text" in it.inputs && "image" in it.outputs }
+            val edicao = gratuitos.count { "image" in it.inputs && "image" in it.outputs }
+            val franquia = if (id == "cloudflare") (if (gratuitos.isEmpty()) "Plano Workers Free não comprovado ou sem modelo suportado." else "Workers Free comprovado. Franquia restante desconhecida.")
+                else "A franquia restante não foi confirmada."
+            Verificacao(catalogo.map { it.id }, "Credencial cadastrada: sim. Catálogo consultado, HTTP $http. " +
+                "Modelos: ${catalogo.size}. Gratuitos confirmados no catálogo: ${gratuitos.size}; " +
+                "texto: ${gratuitos.count { "text" in it.inputs && "text" in it.outputs }}; análise visual: $visao; geração: $geracao; edição: $edicao. " +
+                "$franquia Nenhuma inferência foi executada neste teste de conexão.")
+        } catch (e: Exception) {
+            val motivo = if (id == "groq" && e is CloudCatalog.HttpFailure && e.code == 401)
+                "Groq recusou a credencial. Revise a chave do Groq; se estiver expirada ou revogada, substitua-a nas configurações."
+            else diagnostic(e)
+            Verificacao(emptyList(), "Credencial cadastrada: sim. Catálogo não confirmado. " +
+                (http?.let { "HTTP $it. " } ?: "") + motivo)
+        }
+    }
+
     fun modelos(p: ProvedorConfig) = CloudCatalog.list(p).map { it.id }
 
     /** Tenta cada provedor em ordem; retorna o primeiro sucesso. Lança se todos falharem. */
@@ -123,8 +151,9 @@ class ProviderRegistry(private val settings: SettingsStore) {
         }
         val erros = mutableListOf<String>()
         for (entry in provedores.take(8)) {
-            val p = normalize(entry)
-            EnvioDiagnostico.tentativa(p.id)
+            val pNormalizado = normalize(entry)
+            EnvioDiagnostico.tentativa(pNormalizado.id)
+            val p = pNormalizado
             if ((cooldown[p.id] ?: 0L) > android.os.SystemClock.elapsedRealtime()) {
                 EnvioDiagnostico.bloqueio("Limite do provedor; aguarde")
                 erros += p.nome + ": aguarde o limite de requisições"
@@ -136,10 +165,17 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 check(p.id in CloudCatalog.compatible || p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
                 val tipos = if (anexos.isEmpty()) setOf("text") else anexos.map { CloudCatalog.inputType(it.mime) }.toSet()
                 if (p.id == "cloudflare" && anexos.size > (if (output == "image") 4 else 1)) error("Modelo incompatível com múltiplos anexos")
-                val catalog = CloudCatalog.list(p, verifyAccount = true)
-                if (output != "image" && p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
-                if (catalog.none { it.free } && !verified(p)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
-                val modelos = catalog.filter { (it.free || verified(p)) && it.inputs.containsAll(tipos) && output in it.outputs }
+                check(p.chave.isNotBlank()) { "Credencial não cadastrada." }
+                val pronto = p.copy(chave = CloudCatalog.chave(p.chave))
+                val catalog = CloudCatalog.list(pronto, verifyAccount = true)
+                val elegiveis = catalog.filter { it.free || verified(pronto) }
+                val compativeis = elegiveis.count { it.inputs.containsAll(tipos) && output in it.outputs }
+                EnvioDiagnostico.catalogo(output, catalog.size, elegiveis.size, compativeis)
+                if (catalog.isEmpty()) throw CloudCatalog.Protocolo("Catálogo respondeu, mas não apresentou modelos.")
+                if (settings.modoProcessamento == "manual" && p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
+                if (p.id == "cloudflare" && catalog.none { it.free }) throw CloudCatalog.Protocolo("Cloudflare: plano Workers Free não comprovado pela API de assinaturas ou nenhum modelo suportado. Verifique o Account ID e as permissões do token.")
+                if (catalog.none { it.free } && !verified(pronto)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
+                val modelos = catalog.filter { (it.free || verified(pronto)) && it.inputs.containsAll(tipos) && output in it.outputs }
                     .sortedByDescending { model ->
                         val coding = Regex("código|programação|kotlin|python|depur", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
                         when {
@@ -150,23 +186,24 @@ class ProviderRegistry(private val settings: SettingsStore) {
                         }
                     }
                 val modelo = modelos.firstOrNull { p.modelo.isBlank() || it.id == p.modelo }
-                    ?: modelos.firstOrNull { (anexos.isNotEmpty() || output == "image") && settings.modoProcessamento != "manual" }
+                    ?: modelos.firstOrNull { settings.modoProcessamento != "manual" }
                     ?: error("Nenhum modelo gratuito compatível")
                 check(!cancelado()) { "Interrompido" }
                 check(settings.permiteNuvem) { "Envio à nuvem desativado" }
                 EnvioDiagnostico.escolhido(modelo.id)
                 val r = when (p.id) {
-                    "gemini" -> RemoteProvider.gemini(p, modelo.id, prompt, historico, anexos, cancelado, parcial)
-                    "cloudflare" -> RemoteProvider.workers(p, modelo.id, prompt, historico, anexos, cancelado)
-                    else -> RemoteProvider.chamar(p.url, p.chave, modelo.id, prompt, contexto, historico, anexos, cancelado, parcial, output, groqVerified = verified(p))
+                    "gemini" -> RemoteProvider.gemini(pronto, modelo.id, prompt, historico, anexos, cancelado, parcial)
+                    "cloudflare" -> RemoteProvider.workers(pronto, modelo.id, prompt, historico, anexos, cancelado)
+                    else -> RemoteProvider.chamar(pronto.url, pronto.chave, modelo.id, prompt, contexto, historico, anexos, cancelado, parcial, output, groqVerified = verified(pronto))
                 }
                 check(!cancelado()) { "Interrompido" }
                 return Resultado(r.texto, r.modelo, p.nome, r.image)
             } catch (e: Exception) {
                 if (cancelado()) throw kotlinx.coroutines.CancellationException()
                 val seguro = when (e) {
-                    is CloudCatalog.HttpFailure, is java.io.IOException -> diagnostic(e)
-                    else -> e.message?.takeIf { it in setOf("Interrompido","Envio à nuvem desativado","Modelo incompatível com múltiplos anexos","Custo da conta desconhecido. Inferência bloqueada.","Modelo indisponível neste catálogo.","Conexão disponível. Custo zero não confirmado para esta conta.","Nenhum modelo gratuito compatível") } ?: "Falha no protocolo do provedor"
+                    is CloudCatalog.HttpFailure -> if (p.id == "groq" && e.code == 401) "HTTP 401 — Groq recusou a chave cadastrada." else diagnostic(e)
+                    is java.io.IOException -> diagnostic(e)
+                    else -> e.message?.takeIf { it in setOf("Credencial não cadastrada.","Credencial ausente ou com caracteres inválidos.","Interrompido","Envio à nuvem desativado","Modelo incompatível com múltiplos anexos","Custo da conta desconhecido. Inferência bloqueada.","Modelo indisponível neste catálogo.","Conexão disponível. Custo zero não confirmado para esta conta.","Nenhum modelo gratuito compatível") } ?: "Falha no protocolo do provedor"
                 }
                 EnvioDiagnostico.bloqueio(seguro)
                 if (e.message?.contains("429") == true) cooldown[p.id] = android.os.SystemClock.elapsedRealtime() + 60000L
