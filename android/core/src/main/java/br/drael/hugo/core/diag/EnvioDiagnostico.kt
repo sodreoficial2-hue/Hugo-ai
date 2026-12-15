@@ -15,7 +15,7 @@ object EnvioDiagnostico {
     private var detalheCatalogo = ""
     private val bloqueios = mutableListOf<String>()
 
-    private fun idSeguro(id: String) = if (id in setOf("gemini","gemini-openai","groq","openrouter","cloudflare","nvidia","mistral","cerebras","huggingface")) id else "personalizado"
+    private fun idSeguro(id: String) = if (id in setOf("gemini","gemini-openai","groq","openrouter","cloudflare","nvidia","mistral","cerebras","huggingface","sambanova","pollinations")) id else "personalizado"
     @Synchronized fun iniciar(itens: List<Anexo>) {
         efetivo = "nenhuma execução"; provedor = "nenhum"; modelo = "nenhum"
         anexos = itens.size.toString() + " " + itens.map { it.mime.substringBefore('/').takeIf { t -> t in setOf("image","audio","video","application","text") } ?: "outro" }.joinToString()

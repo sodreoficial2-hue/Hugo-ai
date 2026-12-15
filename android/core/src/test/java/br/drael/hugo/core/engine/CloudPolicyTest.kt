@@ -25,7 +25,9 @@ class CloudPolicyTest {
         assertEquals("file",CloudCatalog.inputType("application/pdf"))
         assertEquals("audio",CloudCatalog.inputType("audio/mpeg"))
         assertTrue(CloudCatalog.freeGemma("gemma-4-31b-it",1796601600000L))
-        assertFalse(CloudCatalog.freeGemma("gemma-4-31b-it",1798761600000L))
+        assertTrue(CloudCatalog.freeGemma("gemma-4-31b-it",1798761600000L)) // não expira mais em 2027-01-01
+        assertFalse(CloudCatalog.freeGemma("gemini-2.5-pro",1798761600000L))
+        assertEquals("image",CloudCatalog.outputType("Quero uma imagem de um gato"))
     }
 
     @Test fun geminiCompativelComOpenAiUsaEndpointAutorizado() {

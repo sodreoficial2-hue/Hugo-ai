@@ -23,6 +23,8 @@ internal object EditorImagem {
             .replace(Regex("\\p{M}+"), "")
         if (!Regex("^(por favor,? )?(melhore|ajuste|aumente|diminua|reduza|corrija|recorte|aplique|deixe|clareie|escureca|realce)\\b").containsMatchIn(comando)) return null
         if (Regex("\\b(fundo|objeto|barba|roupa|olhos|rosto|regiao|resolucao|perspectiva)\\b").containsMatchIn(comando)) return null
+        // Restauração precisa da IA; o filtro local só mexia no contraste.
+        if (Regex("(restaur|recuper|risco|arranh|mancha|antig|rasg|desfoc|borrad|ruido|granul|defeito|danific|colori|nitida demais)").containsMatchIn(comando)) return null
         val ajuste = when {
             comando.contains("recort") -> Ajuste.RECORTE
             comando.contains("nitidez") || comando.contains("nitid") -> Ajuste.NITIDEZ

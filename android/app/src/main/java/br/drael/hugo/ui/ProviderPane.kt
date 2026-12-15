@@ -35,7 +35,8 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             Text(settings.rotuloProcessamento(id) + if (mode == id) " selecionado" else "")
         }
     }
-    val builtin = registry.catalogo.filter { it.id in setOf("omniroute","gemini","gemini-openai","openrouter","cloudflare","groq","cerebras","nvidia","mistral","huggingface") }
+    val builtin = registry.catalogo.filter { it.id in setOf("omniroute","gemini","gemini-openai","openrouter","cloudflare","groq","cerebras","nvidia","mistral","huggingface","sambanova","pollinations") }
+    Text("Para cadastrar: escolha um provedor, toque em \"Abrir site para criar chave gratuita\", copie a chave no site, volte e toque em \"Colar chave, salvar e testar\". O resultado é lido em voz alta.")
     val choices = builtin.map { it.id to it.nome } + entries.filter { e -> builtin.none { it.id == e.id } }.map { it.id to it.nome }
     choices.forEach { (id,name) -> OutlinedButton(onClick = { selected = id }) { Text(name) } }
     OutlinedButton(onClick = { selected = "custom-" + java.util.UUID.randomUUID() }) { Text("Adicionar provedor personalizado") }
@@ -83,7 +84,40 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             entries = next
         }
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        val links = androidx.compose.ui.platform.LocalUriHandler.current
+        val id = registry.normalize(entry()).id
+        val confirma = registry.exigeConfirmacao(id)
+        fun colarSalvarTestar() {
+            val copiada = clipboard.getText()?.text?.trim().orEmpty()
+            status = when {
+                copiada.isBlank() -> "A área de transferência está vazia. Copie a chave no site e toque de novo."
+                selected == "cloudflare" && account.isBlank() -> "Preencha antes o identificador da conta do Cloudflare."
+                else -> ""
+            }
+            if (status.isNotEmpty()) { core.voice.falar(status); return }
+            secret = copiada
+            busy = true
+            status = "Salvando e testando a chave."
+            scope.launch {
+                status = try {
+                    save()
+                    if (confirma) registry.confirmar(id, copiada)
+                    val r = withContext(Dispatchers.IO) { registry.verificar(entry()) }
+                    models = r.modelos
+                    "Chave salva. " + r.descricao
+                } catch (e: Exception) { "Falha ao salvar ou testar: " + registry.diagnostic(e) }
+                finally { busy = false }
+                core.voice.falar(status)
+            }
+        }
         Column {
+            preset?.let { Text(it.notas) }
+            chavesGratuitas[selected]?.let { site ->
+                Button(onClick = { links.openUri(site) }) { Text("Abrir site para criar chave gratuita") }
+            }
+            if (preset?.exigeChave != false) Button(enabled = !busy, onClick = ::colarSalvarTestar) {
+                Text(if (confirma) "Colar chave, confirmar que é do plano gratuito, salvar e testar" else "Colar chave, salvar e testar")
+            }
             OutlinedTextField(name, { name = it }, label = { Text("Nome do provedor") }, readOnly = preset != null)
             if (selected == "cloudflare") OutlinedTextField(account, { account = it }, label = { Text("Identificador da conta") })
             else OutlinedTextField(address, { if (address != it) secret = ""; address = it }, label = { Text("Endereço HTTPS da API") }, readOnly = preset != null && selected != "omniroute")
@@ -105,21 +139,19 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
                     finally { busy = false }
                 }
             }) { Text("Testar conexão e atualizar modelos") }
-            Text(status)
+            Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(
                 "Hugo AI 0.1.32 · " + (preset?.nome ?: "Provedor cadastrado") + " · " + status
             )) }) { Text("Copiar diagnóstico de conexão") }
-            if (registry.normalize(entry()).id == "groq") {
-                Text("O Groq lista modelos sem informar o plano de cobrança. Confira a organização desta chave no painel Groq antes de liberar a geração.")
-                val links = androidx.compose.ui.platform.LocalUriHandler.current
-                OutlinedButton(onClick = { links.openUri("https://console.groq.com/settings/billing") }) { Text("Conferir meu plano no Groq") }
+            if (confirma) {
+                Text("Este provedor não informa o preço pela API. Use só chave de conta gratuita, sem cartão cadastrado; a confirmação fica salva para esta chave.")
                 OutlinedButton(enabled = secret.isNotBlank(), onClick = {
-                    registry.confirmGroq(secret.trim())
-                    status = "Plano Free confirmado por você para esta chave por 15 minutos."
-                }) { Text("Verifiquei que esta chave pertence ao plano Free sem cobrança") }
+                    status = runCatching { registry.confirmar(id, secret.trim()); "Plano gratuito confirmado para esta chave." }
+                        .getOrElse { "Falha no armazenamento seguro" }
+                }) { Text("Confirmo que esta chave é de plano gratuito, sem cobrança") }
             }
             OutlinedButton(onClick = { model = "" }) { Text("Escolher modelo automaticamente") }
-            if (selected == "cloudflare") Text("Inferência exige comprovação do plano Workers Free pela API da conta. Sem comprovação, o envio é bloqueado.")
+            if (selected == "cloudflare") Text("O identificador da conta aparece no painel do Cloudflare, em Workers AI. Crie o token com o modelo \"Workers AI\". O Cloudflare gera e edita imagens.")
             if (selected == "omniroute") Text("Endereço do seu OmniRoute, ex.: http://192.168.0.10:20128/v1 (rede local) ou https://seu-servidor/v1. Use a chave criada em Dashboard → API Keys. Quando ativo, é tentado antes dos demais provedores.")
             if (selected.startsWith("custom")) Text("Catálogo compatível com OpenAI. A geração fica bloqueada enquanto o custo for desconhecido.")
             val filtered = models.filter { model.isBlank() || it.contains(model, ignoreCase = true) }
@@ -127,3 +159,17 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
         }
     }
 }
+
+/** Páginas oficiais onde se cria a chave gratuita de cada provedor. */
+private val chavesGratuitas = mapOf(
+    "gemini" to "https://aistudio.google.com/apikey",
+    "gemini-openai" to "https://aistudio.google.com/apikey",
+    "openrouter" to "https://openrouter.ai/settings/keys",
+    "groq" to "https://console.groq.com/keys",
+    "cerebras" to "https://cloud.cerebras.ai",
+    "nvidia" to "https://build.nvidia.com/settings/api-keys",
+    "mistral" to "https://console.mistral.ai/api-keys",
+    "huggingface" to "https://huggingface.co/settings/tokens",
+    "sambanova" to "https://cloud.sambanova.ai/apis",
+    "cloudflare" to "https://dash.cloudflare.com/profile/api-tokens",
+)

@@ -15,13 +15,15 @@ object ImagemHibrida {
     const val FLUX1 = "@cf/black-forest-labs/flux-1-schnell"
     const val FLUX2 = "@cf/black-forest-labs/flux-2-klein-4b"
     private const val MAX_BASE64 = 12_000_000
-    private val edicao = Regex("^(edite|editar|restaure|restaurar|remova|retire|troque|substitua|transforme|altere|modifique|aplique|adicione|aumente|feche|fa[cç]a|colorize|reconstrua)\\b.*")
-    private val geracao = Regex("^(gere|gerar|crie|criar|desenhe|produza|fa[cç]a)\\b.{0,60}\\b(imagem|foto|fotografia|ilustracao|desenho|avatar|capa|arte|logotipo|logo)\\b.*")
+    private val edicao = Regex("^(?:(?:me|eu quero|quero|preciso que|pode|voce pode|consegue)\\s+)?(edite|edita|editar|restaure|restaura|restaurar|recupere|recupera|corrija|corrige|conserte|melhore|melhora|limpe|apague|tire|remova|remove|retire|troque|troca|substitua|transforme|altere|modifique|aplique|adicione|aumente|feche|fa[cç]a|faz|deixe|colorize|reconstrua)\\b.*")
+    private val geracao = Regex("^(?:(?:me|eu quero|quero|preciso de|preciso que|pode|voce pode|consegue)\\s+)?(gere|gera|gerar|crie|cria|criar|desenhe|desenha|produza|fa[cç]a|faz|imagine)\\b.{0,60}\\b(imagem|imagens|foto|fotografia|ilustracao|desenho|avatar|capa|arte|logotipo|logo|wallpaper|papel de parede)\\b.*")
+
+    private val pedidoDireto = Regex("^(?:eu )?(?:quero|preciso de) (?:uma?|umas|uns) (imagem|imagens|foto|fotografia|desenho|ilustracao|logo|logotipo|avatar|arte|wallpaper)\\b")
 
     fun pedido(texto: String, comFoto: Boolean): Boolean {
         val comando = Normalizer.normalize(texto.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "").removePrefix("por favor, ").lineSequence().firstOrNull().orEmpty()
-        return geracao.matches(comando) || (comFoto && edicao.matches(comando))
+        return geracao.matches(comando) || pedidoDireto.containsMatchIn(comando) || (comFoto && edicao.matches(comando))
     }
 
     /** Usa apenas bytes entregues pelo provedor. URLs externas não são baixadas. */
@@ -58,6 +60,22 @@ object ImagemHibrida {
             Base64.encodeToString(arquivo.arquivo.readBytes(), Base64.NO_WRAP))
     }
 
+    /** Mantém a proporção da foto enviada (sem isso a edição saía quadrada e cortada). */
+    internal fun proporcaoDaFoto(anexo: Anexo): Pair<Int, Int>? {
+        val bytes = Base64.decode(anexo.base64, Base64.DEFAULT)
+        val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, info)
+        if (info.outWidth < 1 || info.outHeight < 1) return null
+        return dimensoes(info.outWidth, info.outHeight)
+    }
+
+    /** Lado maior 1024, múltiplos de 16, lado menor pelo menos 256. */
+    internal fun dimensoes(w: Int, h: Int): Pair<Int, Int> {
+        val escala = 1024.0 / maxOf(w, h)
+        fun lado(v: Int) = (Math.round(v * escala / 16).toInt() * 16).coerceIn(256, 1024)
+        return lado(w) to lado(h)
+    }
+
     fun enviarFlux2(saida: OutputStream, boundary: String, prompt: String,
         anexos: List<Anexo>, cancelado: () -> Boolean) {
         require(anexos.size <= 4 && anexos.all { it.mime.startsWith("image/") })
@@ -71,7 +89,8 @@ object ImagemHibrida {
             "9:16" -> 576 to 1024
             "4:3" -> 1024 to 768
             "3:4" -> 768 to 1024
-            else -> 768 to 768
+            "1:1" -> 768 to 768
+            else -> anexos.firstOrNull()?.let(::proporcaoDaFoto) ?: (768 to 768)
         }
         if (cancelado()) throw CancellationException()
         campo("prompt", prompt)

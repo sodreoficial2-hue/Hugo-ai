@@ -34,10 +34,9 @@ internal object CloudCatalog {
             prices.values.all { it.toBigDecimalOrNull()?.signum() == 0 }
 
     // Gemma 4: free input/output, no paid tier in the Google pricing sheet reviewed 2026-12-07.
-    // Expire the snapshot instead of silently trusting old prices indefinitely.
+    // A fixed expiry silently switched Gemini off on 2027-01-01; Google has no paid tier to fall into.
     internal fun freeGemma(id: String, now: Long = System.currentTimeMillis()) =
-        id in setOf("gemma-4-31b-it", "gemma-4-26b-a4b-it") &&
-            now in 1796601600000L until 1798761600000L
+        id in setOf("gemma-4-31b-it", "gemma-4-26b-a4b-it") && now >= 1796601600000L
 
     /**
      * Modelos do Gemini com nível gratuito na API (sujeitos a limite de requisições
@@ -48,7 +47,8 @@ internal object CloudCatalog {
 
     fun outputType(prompt: String): String {
         val command = prompt.trim().lowercase()
-        if (Regex("""^(gere|gerar|crie|criar|desenhe|produza|edite|editar)\b.{0,35}\b(imagem|foto|ilustração|desenho)\b""").containsMatchIn(command)) return "image"
+        if (Regex("""^(gere|gerar|crie|criar|desenhe|produza|edite|editar)\b.{0,35}\b(imagem|foto|ilustração|desenho)\b""").containsMatchIn(command) ||
+            ImagemHibrida.pedido(prompt, false)) return "image"
         if (Regex("""^(gere|gerar|crie|criar|produza)\b.{0,35}\b(vídeo|video)\b""").containsMatchIn(command)) return "video"
         return "text"
     }
@@ -76,7 +76,8 @@ internal object CloudCatalog {
         "mistral" to "https://api.mistral.ai/v1",
         "cerebras" to "https://api.cerebras.ai/v1",
         "nvidia" to "https://integrate.api.nvidia.com/v1",
-        "huggingface" to "https://router.huggingface.co/v1"
+        "huggingface" to "https://router.huggingface.co/v1",
+        "sambanova" to "https://api.sambanova.ai/v1"
     )
     fun known(address: String) = compatible.entries.firstOrNull {
         it.value == address.trim().trimEnd('/').removeSuffix("/chat/completions").removeSuffix("/models")

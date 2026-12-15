@@ -59,9 +59,19 @@ class ProviderRegistry(private val settings: SettingsStore) {
             "accounts/fireworks/models/llama-v3p1-8b-instruct", true, "Cota gratuita."),
         Catalogo("cloudflare", "Cloudflare Workers AI", "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1/chat/completions",
             "@cf/meta/llama-3.1-8b-instruct", true, "Exige Account ID + token; cota gratuita diária."),
+        Catalogo("pollinations", "Pollinations (imagens, sem chave)", "https://image.pollinations.ai", "", false,
+            "Já cadastrado. Gera imagens a partir de texto sem conta; um pedido a cada 45 segundos, com logotipo pequeno."),
     )
 
-    fun todos(): List<ProvedorConfig> {
+    /** Não exige chave, então já vem cadastrado e ativo (o dono pode desativar). */
+    private val pollinations = ProvedorConfig("pollinations", "Pollinations (imagens, sem chave)",
+        "https://image.pollinations.ai", "", "", true, 1000)
+
+    fun todos(): List<ProvedorConfig> = cadastrados().let { lista ->
+        if (lista.any { it.id == "pollinations" }) lista else lista + pollinations
+    }
+
+    private fun cadastrados(): List<ProvedorConfig> {
         val raw = settings.provedoresJson
         if (raw.isBlank()) {
             // Fallback legado: provedor único (configuração da v0.1.3+).
@@ -90,14 +100,11 @@ class ProviderRegistry(private val settings: SettingsStore) {
 
     private val cooldown = java.util.concurrent.ConcurrentHashMap<String,Long>()
 
-    private var verifiedKey = ""
-    private var verifiedUntil = 0L
-    @Synchronized fun confirmGroq(key: String) {
-        verifiedKey = runCatching { CloudCatalog.chave(key) }.getOrDefault("")
-        verifiedUntil = android.os.SystemClock.elapsedRealtime() + 15 * 60_000L
-    }
-    @Synchronized private fun verified(p: ProvedorConfig) = p.id == "groq" && p.chave.isNotBlank() &&
-        p.chave == verifiedKey && android.os.SystemClock.elapsedRealtime() < verifiedUntil
+    /** Provedores cujo catálogo não informa preço: o dono confirma uma vez que a chave é de plano gratuito. */
+    fun exigeConfirmacao(id: String) = id == "cloudflare" || id in CloudCatalog.compatible
+    fun confirmar(id: String, key: String) = settings.confirmarPlanoGratuito(id, CloudCatalog.chave(key))
+    private fun verified(p: ProvedorConfig) = exigeConfirmacao(p.id) && p.chave.isNotBlank() &&
+        runCatching { CloudCatalog.chave(p.chave) }.getOrNull() == settings.planoGratuitoConfirmado(p.id)
     fun normalize(p: ProvedorConfig): ProvedorConfig {
         val id = CloudCatalog.known(p.url) ?: return p
         if (!p.id.startsWith("custom") && p.id != id) return p
@@ -111,6 +118,8 @@ class ProviderRegistry(private val settings: SettingsStore) {
     fun verificar(p: ProvedorConfig): Verificacao {
         var http: Int? = null
         val id = normalize(p).id
+        if (id == "pollinations") return Verificacao(emptyList(), "Sem chave. Gera imagens a partir de texto, " +
+            "um pedido a cada 45 segundos, com logotipo pequeno. Nenhuma inferência foi executada neste teste.")
         if (p.chave.isBlank()) return Verificacao(emptyList(), "Credencial cadastrada: não. Catálogo não consultado.")
         if (id == "omniroute") return try {
             val ids = CloudCatalog.omniModels(p) { http = it }
@@ -154,6 +163,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
         parcial: (String) -> Unit = {}
     ): Resultado {
         val provedores = configurados().filter { settings.modoProcessamento != "manual" || it.id == settings.manual }
+            .filter { it.id != "pollinations" || output == "image" && anexos.isEmpty() }
             .sortedBy { it.id != "omniroute" }
         if (provedores.isEmpty()) {
             EnvioDiagnostico.bloqueio("Nenhum provedor ativo")
@@ -180,6 +190,12 @@ class ProviderRegistry(private val settings: SettingsStore) {
                     check(!cancelado()) { "Interrompido" }
                     return Resultado(r.texto, r.modelo, p.nome, r.image)
                 }
+                if (p.id == "pollinations") {
+                    EnvioDiagnostico.escolhido("pollinations")
+                    val r = RemoteProvider.pollinations(prompt, cancelado)
+                    check(!cancelado()) { "Interrompido" }
+                    return Resultado(r.texto, r.modelo, p.nome, r.image)
+                }
                 check(p.id in CloudCatalog.compatible || p.id in setOf("gemini","gemini-openai","openrouter","cloudflare")) { "Custo da conta desconhecido. Inferência bloqueada." }
                 val tipos = if (anexos.isEmpty()) setOf("text") else anexos.map { CloudCatalog.inputType(it.mime) }.toSet()
                 if (p.id == "cloudflare" && anexos.size > (if (output == "image") 4 else 1)) error("Modelo incompatível com múltiplos anexos")
@@ -191,7 +207,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 EnvioDiagnostico.catalogo(output, catalog.size, elegiveis.size, compativeis)
                 if (catalog.isEmpty()) throw CloudCatalog.Protocolo("Catálogo respondeu, mas não apresentou modelos.")
                 if (settings.modoProcessamento == "manual" && p.modelo.isNotBlank() && catalog.none { it.id == p.modelo }) error("Modelo indisponível neste catálogo.")
-                if (p.id == "cloudflare" && catalog.none { it.free }) throw CloudCatalog.Protocolo("Cloudflare: plano Workers Free não comprovado pela API de assinaturas ou nenhum modelo suportado. Verifique o Account ID e as permissões do token.")
+                if (p.id == "cloudflare" && catalog.none { it.free } && !verified(pronto)) throw CloudCatalog.Protocolo("Cloudflare: plano Workers Free não comprovado pela API de assinaturas ou nenhum modelo suportado. Verifique o Account ID e as permissões do token.")
                 if (catalog.none { it.free } && !verified(pronto)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
                 val modelos = catalog.filter { (it.free || verified(pronto)) && it.inputs.containsAll(tipos) && output in it.outputs }
                     .sortedByDescending { model ->
@@ -212,7 +228,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 val r = when (p.id) {
                     "gemini" -> RemoteProvider.gemini(pronto, modelo.id, prompt, historico, anexos, cancelado, parcial)
                     "cloudflare" -> RemoteProvider.workers(pronto, modelo.id, prompt, historico, anexos, cancelado)
-                    else -> RemoteProvider.chamar(pronto.url, pronto.chave, modelo.id, prompt, contexto, historico, anexos, cancelado, parcial, output, groqVerified = verified(pronto))
+                    else -> RemoteProvider.chamar(pronto.url, pronto.chave, modelo.id, prompt, contexto, historico, anexos, cancelado, parcial, output, confirmado = verified(pronto))
                 }
                 check(!cancelado()) { "Interrompido" }
                 return Resultado(r.texto, r.modelo, p.nome, r.image)
@@ -224,7 +240,8 @@ class ProviderRegistry(private val settings: SettingsStore) {
                     else -> e.message?.takeIf { it in setOf("Credencial não cadastrada.","Credencial ausente ou com caracteres inválidos.","Interrompido","Envio à nuvem desativado","Modelo incompatível com múltiplos anexos","Custo da conta desconhecido. Inferência bloqueada.","Modelo indisponível neste catálogo.","Conexão disponível. Custo zero não confirmado para esta conta.","Nenhum modelo gratuito compatível") } ?: "Falha no protocolo do provedor"
                 }
                 EnvioDiagnostico.bloqueio(seguro)
-                if (e.message?.contains("429") == true) cooldown[p.id] = android.os.SystemClock.elapsedRealtime() + 60000L
+                // 402 é o limite por IP do Pollinations anônimo; 429 o dos demais.
+                if (e is CloudCatalog.HttpFailure && e.code in setOf(402, 429)) cooldown[p.id] = android.os.SystemClock.elapsedRealtime() + 60000L
                 erros += seguro
             }
         }

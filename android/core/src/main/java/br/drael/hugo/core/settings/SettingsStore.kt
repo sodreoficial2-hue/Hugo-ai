@@ -65,6 +65,9 @@ class SettingsStore(private val ctx: Context) {
         val valor = estado.value
         if (valor.startsWith("pendente_")) gravarEstado(valor.removePrefix("pendente_"))
     }
+    /** Chave que o dono confirmou ser de plano gratuito, por provedor (sobrevive ao reinício). */
+    fun planoGratuitoConfirmado(id: String) = secret("plano_gratis_$id")
+    fun confirmarPlanoGratuito(id: String, chave: String) = saveSecret("plano_gratis_$id", chave)
     var compartilharHistorico: Boolean
         get() = prefs.getBoolean("nuvem_historico", false)
         set(v) { prefs.edit().putBoolean("nuvem_historico",v).apply() }
