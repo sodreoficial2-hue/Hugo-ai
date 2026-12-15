@@ -36,7 +36,7 @@ class ProviderRegistry(private val settings: SettingsStore) {
 
     val catalogo = listOf(
         Catalogo("omniroute", "OmniRoute (roteador próprio)", "http://192.168.0.10:20128/v1", "auto", true,
-            "Servidor OmniRoute do dono; tem prioridade sobre os demais provedores."),
+            "Servidor OmniRoute do dono; prioridade nas conversas, reserva para programação e anexos, fora de imagens."),
         Catalogo("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "", true, "Catálogo nativo do Gemini."),
         Catalogo("gemini-openai", "Google Gemini (compatível com OpenAI)", "https://generativelanguage.googleapis.com/v1beta/openai",
             "gemini-2.5-flash", true, "Mesma chave do Gemini; endpoint /openai. Nível gratuito com limite de requisições."),
@@ -162,9 +162,13 @@ class ProviderRegistry(private val settings: SettingsStore) {
         output: String = CloudCatalog.outputType(prompt),
         parcial: (String) -> Unit = {}
     ): Resultado {
+        val coding = Regex("código|programação|programa|kotlin|python|javascript|depur|\\bbug\\b|script|\\bapp\\b|aplicativo", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
+        // OmniRoute só conversa: não gera imagem/vídeo e fica de reserva para programação e anexos.
+        val especializado = coding || anexos.isNotEmpty()
         val provedores = configurados().filter { settings.modoProcessamento != "manual" || it.id == settings.manual }
             .filter { it.id != "pollinations" || output == "image" && anexos.isEmpty() }
-            .sortedBy { it.id != "omniroute" }
+            .filter { it.id != "omniroute" || output == "text" }
+            .sortedBy { if (especializado) it.id == "omniroute" else it.id != "omniroute" }
         if (provedores.isEmpty()) {
             EnvioDiagnostico.bloqueio("Nenhum provedor ativo")
             error("Nenhum provedor remoto configurado e ativo")
@@ -211,7 +215,6 @@ class ProviderRegistry(private val settings: SettingsStore) {
                 if (catalog.none { it.free } && !verified(pronto)) error("Conexão disponível. Custo zero não confirmado para esta conta.")
                 val modelos = catalog.filter { (it.free || verified(pronto)) && it.inputs.containsAll(tipos) && output in it.outputs }
                     .sortedByDescending { model ->
-                        val coding = Regex("código|programação|kotlin|python|depur", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
                         when {
                             coding && model.id.contains("coder", true) -> 3
                             p.id == "groq" && model.id == (if (coding || prompt.length > 500) "openai/gpt-oss-120b" else "openai/gpt-oss-20b") -> 4

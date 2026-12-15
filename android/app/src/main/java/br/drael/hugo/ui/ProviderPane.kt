@@ -152,7 +152,7 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             }
             OutlinedButton(onClick = { model = "" }) { Text("Escolher modelo automaticamente") }
             if (selected == "cloudflare") Text("O identificador da conta aparece no painel do Cloudflare, em Workers AI. Crie o token com o modelo \"Workers AI\". O Cloudflare gera e edita imagens.")
-            if (selected == "omniroute") Text("Endereço do seu OmniRoute, ex.: http://192.168.0.10:20128/v1 (rede local) ou https://seu-servidor/v1. Use a chave criada em Dashboard → API Keys. Quando ativo, é tentado antes dos demais provedores.")
+            if (selected == "omniroute") Text("Endereço do seu OmniRoute, ex.: http://192.168.0.10:20128/v1 (rede local) ou https://seu-servidor/v1. Use a chave criada em Dashboard → API Keys. Quando ativo, responde primeiro às conversas; imagens, programação e anexos vão antes para as IAs especializadas.")
             if (selected.startsWith("custom")) Text("Catálogo compatível com OpenAI. A geração fica bloqueada enquanto o custo for desconhecido.")
             val filtered = models.filter { model.isBlank() || it.contains(model, ignoreCase = true) }
             filtered.take(12).forEach { id -> OutlinedButton(onClick = { model = id }) { Text(id) } }
