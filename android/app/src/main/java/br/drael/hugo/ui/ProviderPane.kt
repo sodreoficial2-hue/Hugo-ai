@@ -141,7 +141,7 @@ internal fun ProviderPane(core: HugoCore, settings: SettingsStore) {
             }) { Text("Testar conexão e atualizar modelos") }
             Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(
-                "Hugo AI 0.1.32 · " + (preset?.nome ?: "Provedor cadastrado") + " · " + status
+                "Hugo AI 0.1.33 · " + (preset?.nome ?: "Provedor cadastrado") + " · " + status
             )) }) { Text("Copiar diagnóstico de conexão") }
             if (confirma) {
                 Text("Este provedor não informa o preço pela API. Use só chave de conta gratuita, sem cartão cadastrado; a confirmação fica salva para esta chave.")
