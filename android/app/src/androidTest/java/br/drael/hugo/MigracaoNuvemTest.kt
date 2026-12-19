@@ -28,7 +28,7 @@ class MigracaoNuvemTest {
         assertEquals("remoto", settings.modoProcessamento)
         assertTrue(settings.permiteNuvem)
         assertTrue(SettingsStore(app()).permiteNuvem)
-        assertEquals("fixture-sem-credencial",core.providers.todos().single().chave)
+        assertEquals("fixture-sem-credencial",core.providers.todos().single { it.id == "groq" }.chave) // o Pollinations já vem cadastrado
         // Consulta real, somente GET de catálogo. A chave de teste é deliberadamente inválida.
         core.chat.enviar("Teste de conectividade")
         val limit = android.os.SystemClock.elapsedRealtime()+45000
