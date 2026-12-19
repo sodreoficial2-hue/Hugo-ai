@@ -207,7 +207,7 @@ class ChatFlow(private val core: HugoCore) {
                     else null
                     val entradas = if (referencia == null) anexosNuvem else listOf(referencia)
                     val r = core.providers.completar(promptNuvem, emptyList(), historico, entradas,
-                        cancelado = { interrompido }, output = tipoSaida) { parcial.value = it }
+                        cancelado = { interrompido }, output = tipoSaida) { parcial.value = TextoLimpo.limpar(it) }
                     val arquivo = r.image?.takeUnless { interrompido }?.let { ImagemHibrida.salvar(core.appContext(), it) }
                     if (interrompido) arquivo?.arquivo?.delete()
                     if (!interrompido && tipoSaida == "image" && arquivo == null)
@@ -215,7 +215,7 @@ class ChatFlow(private val core: HugoCore) {
                     if (!interrompido) {
                         EnvioDiagnostico.concluido("nuvem", r.modelo)
                         metrica.value = "Nuvem · ${r.provedor} · ${r.modelo}"
-                        _mensagens.value = _mensagens.value + Mensagem(r.texto, origem = metrica.value, arquivo = arquivo)
+                        _mensagens.value = _mensagens.value + Mensagem(TextoLimpo.limpar(r.texto), origem = metrica.value, arquivo = arquivo)
                     } else if (parcial.value.isNotBlank()) responder(parcial.value)
                     return true
                 }
@@ -278,7 +278,7 @@ class ChatFlow(private val core: HugoCore) {
                                     android.util.Log.i("HugoRota", "primeiro texto: ${m.id}, ${primeiro-inicio} ms")
                                 }
                                 if (ultimo == 0L || agora - ultimo >= 80) {
-                                    parcial.value = buffer.toString()
+                                    parcial.value = TextoLimpo.limpar(buffer.toString())
                                     ultimo = agora
                                 }
                             }
@@ -415,7 +415,8 @@ class ChatFlow(private val core: HugoCore) {
         }
     }
 
-    private fun finalizar(texto: String, retomando: Boolean) {
+    private fun finalizar(bruto: String, retomando: Boolean) {
+        val texto = TextoLimpo.limpar(bruto)
         if (retomando) _mensagens.value = _mensagens.value.dropLast(1) + Mensagem(texto)
         else responder(texto)
     }

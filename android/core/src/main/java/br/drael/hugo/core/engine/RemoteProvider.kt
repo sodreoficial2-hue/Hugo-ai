@@ -40,7 +40,7 @@ class RemoteProvider(private val settings: SettingsStore) {
                 conn.requestMethod = "POST"
                 conn.doOutput = true
                 conn.connectTimeout = 8000
-                conn.readTimeout = 30000
+                conn.readTimeout = 120_000 // FLUX com referências passa de 30 s
                 conn.setRequestProperty("Authorization","Bearer " + CloudCatalog.chave(p.chave))
                 if (model == ImagemHibrida.FLUX2) {
                     val boundary = "HugoAI-" + java.util.UUID.randomUUID()
@@ -173,6 +173,37 @@ class RemoteProvider(private val settings: SettingsStore) {
             return Resultado(text.toString(), model)
         }
 
+        /** Pollinations, nível anônimo: só gera imagem a partir de texto (JPEG, 1 pedido a cada 45 s). */
+        internal fun pollinations(prompt: String, cancelado: () -> Boolean,
+            open: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection }): Resultado {
+            val (w, h) = when (Regex("\\b(16:9|9:16|4:3|3:4)\\b").find(prompt)?.value) {
+                "16:9" -> 1024 to 576; "9:16" -> 576 to 1024; "4:3" -> 864 to 648; "3:4" -> 648 to 864; else -> 768 to 768
+            }
+            val texto = java.net.URLEncoder.encode(prompt.take(1500), "UTF-8").replace("+", "%20")
+            val conn = open(URI("https://image.pollinations.ai/prompt/$texto?width=$w&height=$h&seed=${(0..999_999).random()}"))
+            try {
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 120_000
+                val status = conn.responseCode
+                br.drael.hugo.core.diag.EnvioDiagnostico.codigo(status)
+                if (status !in 200..299) throw CloudCatalog.HttpFailure(status)
+                val bytes = java.io.ByteArrayOutputStream()
+                conn.inputStream.use { input ->
+                    val buffer = ByteArray(16384)
+                    while (true) {
+                        if (cancelado()) throw kotlinx.coroutines.CancellationException()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (bytes.size() + n > 9_000_000) throw CloudCatalog.Protocolo("Imagem do Pollinations excede o limite.")
+                        bytes.write(buffer, 0, n)
+                    }
+                }
+                if (bytes.size() == 0) throw CloudCatalog.Protocolo("Pollinations devolveu imagem vazia.")
+                return Resultado("Imagem gerada.", "pollinations", image = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP))
+            } finally { conn.disconnect() }
+        }
+
         /** Chamada OpenAI-compatível a um provedor arbitrário. Lança exceção em falha/limite. */
         fun chamar(
             urlBase: String,
@@ -186,25 +217,26 @@ class RemoteProvider(private val settings: SettingsStore) {
             parcial: (String) -> Unit = {},
             output: String = "text",
             open: (URI) -> HttpURLConnection = { it.toURL().openConnection() as HttpURLConnection },
-            groqVerified: Boolean = false,
+            confirmado: Boolean = false,
             omniroute: Boolean = false
         ): Resultado {
             // Aceita o OpenRouter (modelos :free) e o endpoint compatível com OpenAI do
             // Google Gemini. O endereço é validado por CloudCatalog.base, que só admite
             // HTTPS em hosts conhecidos — nunca um servidor arbitrário.
             val compatGemini = urlBase.contains("generativelanguage.googleapis.com")
-            val groq = CloudCatalog.known(urlBase) == "groq"
+            // Groq, Mistral, Cerebras, NVIDIA, Hugging Face, SambaNova: plano gratuito confirmado pelo dono.
+            val conhecido = CloudCatalog.known(urlBase)
             // OmniRoute: o próprio roteador do dono escolhe provedor e franquia.
             val base = if (omniroute) CloudCatalog.omniBase(urlBase)
-                else CloudCatalog.base(if (groq) "groq" else if (compatGemini) "gemini-openai" else "openrouter", urlBase)
-            require(omniroute || if (groq) groqVerified else if (compatGemini) CloudCatalog.freeGemma(modelo) else modelo.endsWith(":free") || modelo == "openrouter/free") {
+                else CloudCatalog.base(conhecido ?: if (compatGemini) "gemini-openai" else "openrouter", urlBase)
+            require(omniroute || if (conhecido != null) confirmado else if (compatGemini) CloudCatalog.freeGemma(modelo) else modelo.endsWith(":free") || modelo == "openrouter/free") {
                 "Modelo sem franquia gratuita confirmada."
             }
             val conn = open(URI("$base/chat/completions"))
             try {
             conn.instanceFollowRedirects = false
             conn.requestMethod = "POST"
-            conn.connectTimeout = 30_000
+            conn.connectTimeout = if (omniroute) 5_000 else 10_000 // OmniRoute fora de casa não pode travar o chat
             conn.readTimeout = 120_000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
@@ -241,7 +273,7 @@ class RemoteProvider(private val settings: SettingsStore) {
                 .put("temperature", 0.7)
                 .put("max_tokens", 1200)
 
-            if (groq || compatGemini) body.remove("provider")
+            if (conhecido != null || compatGemini) body.remove("provider") // campo só do OpenRouter
             if (output == "image") body.put("modalities",JSONArray().put("image").put("text"))
             if (anexos.any { it.mime == "application/pdf" }) body.put("plugins",
                 JSONArray().put(JSONObject().put("id","file-parser").put("pdf",JSONObject().put("engine","native"))))
